@@ -34,28 +34,35 @@
 
     <section class="rounded-2xl border border-slate-800 bg-slate-900/80 p-4 md:p-5" id="bankStatementsSection">
       <h2 class="text-sm font-semibold text-slate-300 uppercase tracking-wide mb-2">Bank statements</h2>
-      <p class="text-xs text-slate-500 mb-4">Upload monthly PDF statements (max 10&nbsp;MB). The month is read from the period printed in the PDF — banks often name the file after the month it was issued, which is the month <em>after</em> the one it covers. Duplicates by file hash, filename, or same bank+month are rejected.</p>
+      <p class="text-xs text-slate-500 mb-4">Upload monthly PDF statements (max 10&nbsp;MB). <strong class="text-slate-400">Report</strong> turns a statement into a PDF spending report and saves it in Other documents — for now only for {{ report_bank_names|join(', ') }} statements. The month is read from the period printed in the PDF — banks often name the file after the month it was issued, which is the month <em>after</em> the one it covers. Duplicates by file hash, filename, or same bank+month are rejected.</p>
       <form id="stmtUploadForm" class="flex flex-wrap gap-3 items-end mb-6">
         <label class="text-xs text-slate-400">Month covered <span class="text-slate-500">(optional — read from the PDF)</span><br/><input type="month" name="statement_month" class="mt-1 rounded-lg bg-slate-800 border border-slate-600 px-2 py-1.5 text-sm" /></label>
-        <label class="text-xs text-slate-400">Bank (optional)<br/><input name="bank_name" class="mt-1 rounded-lg bg-slate-800 border border-slate-600 px-2 py-1.5 text-sm w-44" placeholder="e.g. N26" /></label>
+        <div class="text-xs text-slate-400 relative" id="bankPicker">
+          <label for="bankInput">Bank (optional)</label><br/>
+          <input id="bankInput" name="bank_name" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="bankList" aria-autocomplete="list"
+                 class="mt-1 rounded-lg bg-slate-800 border border-slate-600 px-2 py-1.5 text-sm w-56" placeholder="Type a code or name, e.g. CA" />
+          <ul id="bankList" role="listbox" class="hidden absolute z-20 mt-1 w-72 max-h-64 overflow-y-auto rounded-lg border border-slate-700 bg-slate-900 shadow-xl text-sm"></ul>
+        </div>
         <label class="text-xs text-slate-400">PDF file<br/><input type="file" name="file" accept="application/pdf,.pdf" required class="mt-1 block text-sm max-w-[14rem]" /></label>
         <button type="submit" id="stmtUploadBtn" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-sm font-medium">Upload</button>
         <span id="stmtUploadMsg" class="text-xs text-amber-300/90 max-w-xs"></span>
       </form>
+      {% if bank_statements|length > 1 %}<div class="flex justify-end mb-2"><label class="text-xs text-slate-500 flex items-center gap-2">Sort<select class="doc-sort rounded-lg bg-slate-800 border border-slate-600 px-2 py-1 text-xs text-slate-200" data-sort-key="stmts"><option value="month-desc">Month (newest first)</option><option value="month-asc">Month (oldest first)</option><option value="name-asc">Name (A→Z)</option><option value="name-desc">Name (Z→A)</option><option value="uploaded-desc">Uploaded (newest first)</option><option value="uploaded-asc">Uploaded (oldest first)</option></select></label></div>{% endif %}
       <div class="overflow-x-auto">
         <table class="w-full text-sm text-left">
           <thead><tr class="text-slate-400 border-b border-slate-800"><th class="py-2">Covers</th><th>Bank</th><th>File</th><th>Uploaded (UTC)</th><th>Size</th><th class="text-right">Actions</th></tr></thead>
-          <tbody id="stmtTableBody">
+          <tbody id="stmtTableBody" data-sort-body="stmts">
             {% for s in bank_statements %}
-            <tr class="border-b border-slate-800/80" data-stmt-id="{{ s.id }}">
+            <tr class="border-b border-slate-800/80" data-stmt-id="{{ s.id }}" data-month="{{ s.statement_month or '' }}" data-uploaded="{{ s.created_at.isoformat() if s.created_at else '' }}">
               <td class="py-2 font-mono">{{ s.statement_month }}</td>
-              <td>{{ s.bank_name or '—' }}</td>
+              <td>{{ bank_labels.get(s.id) or s.bank_name or '—' }}</td>
               <td class="max-w-[14rem] truncate rename-cell" title="{{ s.original_filename }}">{{ s.original_filename }}</td>
               <td class="text-slate-400 text-xs">{{ s.created_at.strftime('%Y-%m-%d %H:%M') if s.created_at else '—' }}</td>
               <td>{{ (s.file_size / 1024)|round(1) }} KB</td>
               <td class="text-right space-x-2 whitespace-nowrap">
                 <a href="/instances/{{ instance.id }}/bank-statements/{{ s.id }}/file" target="_blank" rel="noopener" class="text-indigo-400 hover:text-indigo-300 text-xs font-medium">View</a>
                 <a href="/instances/{{ instance.id }}/bank-statements/{{ s.id }}/file?download=1" download="{{ s.original_filename }}" class="text-emerald-400 hover:text-emerald-300 text-xs font-medium">Download</a>
+                <button type="button" class="text-sky-300 hover:text-sky-200 text-xs font-medium stmt-report" data-id="{{ s.id }}" title="Create a spending report (PDF) from this statement">Report</button>
                 <button type="button" class="text-amber-300 hover:text-amber-200 text-xs rename-btn" data-url="/instances/{{ instance.id }}/bank-statements/{{ s.id }}" data-field="filename">Edit</button>
                 <button type="button" class="text-rose-400 hover:text-rose-300 text-xs stmt-del" data-id="{{ s.id }}">Delete</button>
               </td>
@@ -65,6 +72,8 @@
         </table>
         <p id="stmtEmpty" class="{% if bank_statements|length %}hidden{% endif %} text-sm text-slate-500 py-4">No statements yet. Upload your first bank statement PDF above.</p>
       </div>
+
+      <p id="stmtReportMsg" class="hidden text-xs mt-2"></p>
     </section>
 
     <section class="rounded-2xl border border-slate-800 bg-slate-900/80 p-4 md:p-5" id="otherDocumentsSection">
@@ -98,11 +107,12 @@
           </form>
           <div class="overflow-x-auto">
             {% if entry.documents %}
+            {% if entry.documents|length > 1 %}<div class="flex justify-end mb-2"><label class="text-xs text-slate-500 flex items-center gap-2">Sort<select class="doc-sort rounded-lg bg-slate-800 border border-slate-600 px-2 py-1 text-xs text-slate-200" data-sort-key="cat-{{ c.id }}"><option value="month-desc">Month (newest first)</option><option value="month-asc">Month (oldest first)</option><option value="name-asc">Name (A→Z)</option><option value="name-desc">Name (Z→A)</option><option value="uploaded-desc">Uploaded (newest first)</option><option value="uploaded-asc">Uploaded (oldest first)</option></select></label></div>{% endif %}
             <table class="w-full text-sm text-left">
               <thead><tr class="text-slate-400 border-b border-slate-800"><th class="py-2">Month</th><th>Source</th><th>File</th><th>Uploaded (UTC)</th><th>Size</th><th class="text-right">Actions</th></tr></thead>
-              <tbody>
+              <tbody data-sort-body="cat-{{ c.id }}">
                 {% for d in entry.documents %}
-                <tr class="border-b border-slate-800/80" data-doc-id="{{ d.id }}">
+                <tr class="border-b border-slate-800/80" data-doc-id="{{ d.id }}" data-month="{{ d.doc_month or '' }}" data-uploaded="{{ d.created_at.isoformat() if d.created_at else '' }}">
                   <td class="py-2 font-mono">{{ d.doc_month or '—' }}</td>
                   <td>{{ d.source or '—' }}</td>
                   <td class="max-w-[14rem] truncate rename-cell" title="{{ d.original_filename }}">{{ d.original_filename }}</td>
@@ -741,6 +751,150 @@
       } finally {
         btn.disabled = false;
       }
+    });
+    // Sort any document table (bank statements, each Other documents category). Default: newest month first.
+    // The choice is remembered per table in this browser.
+    (function () {
+      function key(row, field) {
+        if (field === 'name') { var c = row.querySelector('.rename-cell'); return (c ? c.textContent : '').trim().toLowerCase(); }
+        return row.getAttribute('data-' + field) || '';
+      }
+      function sortBody(body, mode) {
+        var parts = mode.split('-'), field = parts[0], dir = parts[1] === 'asc' ? 1 : -1;
+        var rows = Array.prototype.slice.call(body.querySelectorAll('tr'));
+        function cmp(x, y) { return x < y ? -1 : x > y ? 1 : 0; }
+        rows.sort(function (a, b) {
+          var ka = key(a, field), kb = key(b, field);
+          if (!ka !== !kb) return ka ? -1 : 1;  // rows without a month/date always go last
+          var c = field === 'name' ? ka.localeCompare(kb, undefined, { numeric: true, sensitivity: 'base' }) : cmp(ka, kb);
+          if (c !== 0) return c * dir;
+          return cmp(key(b, 'uploaded'), key(a, 'uploaded'));  // tie: newest upload first
+        });
+        rows.forEach(function (r) { body.appendChild(r); });
+      }
+      document.querySelectorAll('[data-sort-body]').forEach(function (body) {
+        var id = body.getAttribute('data-sort-body');
+        var select = document.querySelector('.doc-sort[data-sort-key="' + id + '"]');
+        var storeKey = 'webable.docSort.' + INSTANCE_ID + '.' + id;
+        var mode = 'month-desc';
+        try { mode = localStorage.getItem(storeKey) || mode; } catch (e) { /* ignore */ }
+        if (select) {
+          if (!select.querySelector('option[value="' + mode + '"]')) mode = 'month-desc';
+          select.value = mode;
+          select.addEventListener('change', function () {
+            try { localStorage.setItem(storeKey, select.value); } catch (e) { /* ignore */ }
+            sortBody(body, select.value);
+          });
+        }
+        sortBody(body, mode);
+      });
+    })();
+
+    // Bank picker: type a code or a name (accents/case ignored); "Other" keeps what was typed.
+    (function () {
+      var BANKS = {{ bank_options|tojson }};
+      var input = document.getElementById('bankInput');
+      var list = document.getElementById('bankList');
+      var active = -1;
+      function fold(s) { return String(s || '').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim(); }
+      function matches(q) {
+        if (!q) return BANKS.slice();
+        var words = q.split(' ');
+        var hits = BANKS.filter(function (b) { return words.every(function (w) { return b.search.indexOf(w) !== -1; }); });
+        // exact code first, then codes/names starting with the query
+        return hits.sort(function (a, b) {
+          function rank(x) { var c = fold(x.code), n = fold(x.name); return c === q ? 0 : (c.indexOf(q) === 0 ? 1 : (n.indexOf(q) === 0 ? 2 : 3)); }
+          return rank(a) - rank(b);
+        });
+      }
+      function close() { list.classList.add('hidden'); input.setAttribute('aria-expanded', 'false'); active = -1; }
+      function choose(value) { input.value = value; close(); }
+      function render() {
+        var q = fold(input.value);
+        var items = matches(q);
+        list.innerHTML = '';
+        items.forEach(function (b) {
+          var li = document.createElement('li');
+          li.setAttribute('role', 'option');
+          li.className = 'px-3 py-1.5 cursor-pointer hover:bg-slate-800 flex items-center gap-2';
+          li.innerHTML = '<span class="font-mono text-xs text-emerald-300 w-9 shrink-0"></span><span class="text-slate-200"></span><span class="ml-auto text-[10px] text-slate-500"></span>';
+          li.children[0].textContent = b.code;
+          li.children[1].textContent = b.name;
+          li.children[2].textContent = b.country;
+          li.dataset.value = b.label;
+          list.appendChild(li);
+        });
+        var typed = input.value.trim();
+        var exact = items.some(function (b) { return fold(b.code) === q || fold(b.name) === q || fold(b.label) === q; });
+        var other = document.createElement('li');
+        other.setAttribute('role', 'option');
+        other.className = 'px-3 py-1.5 cursor-pointer hover:bg-slate-800 text-slate-400 border-t border-slate-800';
+        if (typed && !exact) {
+          other.textContent = 'Other: use “' + typed + '”';
+          other.dataset.value = typed;
+        } else {
+          other.textContent = 'Other — not in the list? Just type its name';
+          other.dataset.value = '';
+          other.dataset.other = '1';
+        }
+        list.appendChild(other);
+        active = -1;
+        list.classList.remove('hidden');
+        input.setAttribute('aria-expanded', 'true');
+      }
+      function highlight() {
+        Array.prototype.forEach.call(list.children, function (li, i) { li.classList.toggle('bg-slate-800', i === active); });
+        if (list.children[active]) list.children[active].scrollIntoView({ block: 'nearest' });
+      }
+      input.addEventListener('focus', render);
+      input.addEventListener('input', render);
+      input.addEventListener('keydown', function (e) {
+        if (list.classList.contains('hidden')) return;
+        var n = list.children.length;
+        if (e.key === 'ArrowDown') { e.preventDefault(); active = (active + 1) % n; highlight(); }
+        else if (e.key === 'ArrowUp') { e.preventDefault(); active = (active - 1 + n) % n; highlight(); }
+        else if (e.key === 'Enter' && active >= 0) {
+          e.preventDefault();
+          var li = list.children[active];
+          if (li.dataset.other) { input.focus(); close(); } else choose(li.dataset.value);
+        } else if (e.key === 'Escape') close();
+      });
+      list.addEventListener('mousedown', function (e) {
+        var li = e.target.closest('li');
+        if (!li) return;
+        e.preventDefault();
+        if (li.dataset.other) { close(); input.focus(); } else choose(li.dataset.value);
+      });
+      input.addEventListener('blur', function () { setTimeout(close, 100); });
+    })();
+
+    // Statement action: spending report (PDF) built with the statement's bank.
+    document.querySelectorAll('.stmt-report').forEach(function (btn) {
+      btn.addEventListener('click', async function () {
+        var msg = document.getElementById('stmtReportMsg');
+        var prevText = btn.textContent;
+        msg.className = 'hidden text-xs mt-2';
+        btn.disabled = true;
+        btn.textContent = 'Creating…';
+        try {
+          var res = await fetch('/instances/' + INSTANCE_ID + '/bank-statements/' + btn.getAttribute('data-id') + '/report', { method: 'POST', credentials: 'same-origin' });
+          if (!res.ok) {
+            var detail = 'Report failed (' + res.status + ')';
+            try { var j = await res.json(); if (j.detail) detail = String(j.detail); } catch (e2) { /* ignore */ }
+            throw new Error(detail);
+          }
+          var data = await res.json();
+          msg.textContent = (data.created ? 'Saved ' : 'Already saved: ') + data.filename + ' → Other documents / ' + data.category + '.';
+          msg.className = 'text-xs mt-2 text-emerald-300';
+          if (data.created) setTimeout(function () { location.reload(); }, 2000);
+        } catch (err) {
+          msg.textContent = err.message || 'Could not create the report.';
+          msg.className = 'text-xs mt-2 text-amber-300/90';
+        } finally {
+          btn.textContent = prevText;
+          btn.disabled = false;
+        }
+      });
     });
     document.querySelectorAll('.stmt-del').forEach(function (btn) {
       btn.addEventListener('click', async function () {

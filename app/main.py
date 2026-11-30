@@ -14,6 +14,7 @@ from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Upload
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from starlette.concurrency import run_in_threadpool
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -24,6 +25,7 @@ from .services import (
     ai_service,
     analysis_service,
     bank_statement_service,
+    banks,
     build_info,
     category_breakdown_service,
     currency_service,
@@ -54,6 +56,7 @@ from .services import (
     server_restart_service,
     shared_workspace_service,
     spending_report,
+    statement_reports,
     tax_service,
     update_orchestration,
     update_service,
@@ -1145,6 +1148,9 @@ def reports_page(instance_id: int, request: Request, db: Session = Depends(get_d
             "nav_active": "reports",
             "report_bootstrap": base,
             "bank_statements": statements,
+            "bank_options": banks.picker_options(),
+            "bank_labels": {s.id: (kb.label if (kb := banks.resolve(s.bank_name)) else None) for s in statements},
+            "report_bank_names": [b.name for b in statement_reports.BANKS],
             "doc_categories": doc_categories,
             "show_back_to_dashboard": True,
         },
@@ -3014,6 +3020,55 @@ def bank_statement_download(
         media_type="application/pdf",
         headers={"Content-Disposition": export_naming.content_disposition(fname, inline=not download)},
     )
+
+
+@app.post("/instances/{instance_id}/bank-statements/{statement_id}/report")
+async def bank_statement_report(instance_id: int, statement_id: int, request: Request, db: Session = Depends(get_db)):
+    """Relatório de Gastos (PDF) for an uploaded statement, using the statement's bank.
+    Saved to Other documents (see document_service.save_generated_report)."""
+    user = require_user(request, db)
+    inst = require_instance(db, user, instance_id, action="create")
+    row = bank_statement_service.get_owned(db, user.id, statement_id)
+    if not row or row.instance_id != instance_id:
+        raise HTTPException(status_code=404, detail="Statement not found.")
+    rb = statement_reports.get_bank(row.bank_name) or (
+        None if row.bank_name else statement_reports.detect_bank(row.text_excerpt)
+    )
+    if not rb:
+        supported = ", ".join(f"{b.code} - {b.name}" for b in statement_reports.BANKS)
+        if row.bank_name:
+            msg = f"Reports for {row.bank_name} statements aren't supported yet (only {supported})."
+        else:
+            msg = f"This statement has no bank set. Reports work for: {supported}."
+        raise HTTPException(status_code=400, detail=msg)
+    path = ROOT / row.storage_rel_path
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Statement file missing.")
+    try:
+        rep = await run_in_threadpool(statement_reports.generate_report, rb.code, path.read_bytes())
+    except statement_reports.StatementParseError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except ImportError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="PDF export needs optional packages: pip install reportlab matplotlib pypdf",
+        ) from exc
+    for w in rep.warnings:
+        log.warning("spending report (%s, statement %s): %s", rb.code, row.id, w)
+    doc, created, err = document_service.save_generated_report(
+        db, ROOT, inst, user.id,
+        content=rep.pdf, filename=rep.filename, doc_month=row.statement_month, source=f"Webable · {rb.code}",
+    )
+    if err or not doc:
+        raise HTTPException(status_code=400, detail=err or "Could not save the report.")
+    return JSONResponse({
+        "document_id": doc.id,
+        "category_id": doc.category_id,
+        "category": doc.category.name,
+        "filename": doc.original_filename,
+        "created": created,
+        "view_url": f"/instances/{instance_id}/documents/{doc.id}/file",
+    })
 
 
 @app.delete("/instances/{instance_id}/bank-statements/{statement_id}")

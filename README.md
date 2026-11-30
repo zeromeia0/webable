@@ -121,15 +121,23 @@ docker compose up -d
 
 ---
 
-## Spending report from the terminal (`create_relatorio`)
+## Spending report from a bank statement (`create_relatorio`)
 
-`create_relatorio` turns a Crédito Agrícola **Extracto Integrado** (PDF) into a **Relatório de Gastos** (PDF). It's the same 5-page report as the existing `Relatorio_Gastos_<Mês>_<Ano>.pdf` files: summary cards, the "Resumo" paragraph, the three charts, the category table, "Fora dos gastos", "Entradas", "Observações" and the list of all outgoing payments.
+`create_relatorio` turns a bank statement (PDF) into a **Relatório de Gastos** (PDF). For now the only supported bank is **Crédito Agrícola** (its **Extracto Integrado**); more banks can be added later. It's the same 5-page report as the existing `Relatorio_Gastos_<Mês>_<Ano>.pdf` files: summary cards, the "Resumo" paragraph, the three charts, the category table, "Fora dos gastos", "Entradas", "Observações" and the list of all outgoing payments.
 
-It runs entirely on your machine. It doesn't need the website, Docker or the internet.
+It runs entirely on your machine. You can use it from the website or from the terminal.
 
-### Run it
+### From the website
 
-From the `webable` folder:
+Open **Reports → Bank statements**. When you upload a statement, pick its **bank**: type a code or a name (`CA`, `credito agricola`, `cgd`, `santander`…) and choose from the list, or type any other name if yours isn't there ("Other"). If you leave it empty, Webable tries to recognise the bank from the PDF.
+
+Then click **Report** in the statement's actions. The report is built with that statement's bank and saved in **Other documents**, named `Relatorio_Gastos_<Mês>_<Ano>.pdf` with the statement's month. It goes into the category that already holds your `Relatorio_Gastos_*` files, or a new **Relatórios de gastos** category if there isn't one. Clicking again for the same statement doesn't duplicate it; if the report changed (e.g. you edited the category rules), the new one is saved as `…_v2.pdf` and the old one is kept. For now only **CA - Crédito Agrícola** has a report; other banks show a "not supported yet" message.
+
+The bank list (code + name) is in `app/services/banks.py`.
+
+### From the terminal
+
+From the `webable` folder (it doesn't need the website, Docker or the internet):
 
 ```bash
 ./create_relatorio ~/Downloads/Extracto_Integrado_Novembro_2026.pdf
@@ -141,8 +149,9 @@ This creates `Relatorio_Gastos_Novembro_2026.pdf` in the folder you're in, then 
 |--------|--------------|
 | `-o FILE.pdf` | Saves the report somewhere else, e.g. `-o ~/money/Relatorio_Gastos_Novembro_2026.pdf` |
 | `--list` | Doesn't create a PDF. Prints every transaction with its category, so you can check the classification. |
+| `--bank CODE` | Which bank the statement is from, as a code or name (`CA`, `"credito agricola"`). Default: `CA` (the only one with a report for now). |
 
-**Shortcut: `./Create_relatorio.sh`** does it all in one go. It takes the newest `Extracto*.pdf` in `~/Downloads`, or the file you pass it. It then lists every transaction with its category, saves the report to `~/money/`, and opens it. To use different folders, change `OUT_DIR` / `SEARCH_DIR` at the top of the script.
+**Shortcut: `./create_relatorio.sh`** does it all in one go. It takes the newest `Extracto*.pdf` in `~/Downloads`, or the file you pass it. It then lists every transaction with its category, saves the report to `~/money/`, and opens it. To use different folders, change `OUT_DIR` / `SEARCH_DIR` at the top of the script.
 
 You can run it from any folder (`~/42_Lisboa/personal/webable/create_relatorio extracto.pdf`). For a short command, add an alias to `~/.bashrc`:
 `alias create_relatorio=~/42_Lisboa/personal/webable/create_relatorio`
@@ -157,7 +166,12 @@ You can run it from any folder (`~/42_Lisboa/personal/webable/create_relatorio e
 | File | What |
 |------|------|
 | `create_relatorio` | Small bash wrapper that picks the right Python and runs the script |
-| `scripts/create_relatorio.py` | All the logic, in one file, split into 6 numbered sections (search for `SECÇÃO`) |
+| `scripts/create_relatorio.py` | Terminal command (options, writing the file) |
+| `app/services/banks.py` | All known banks with their 2–3 letter codes, used by the bank picker |
+| `app/services/statement_reports/__init__.py` | Banks that have a report (`BANKS`), shared by the website and the terminal |
+| `app/services/statement_reports/credito_agricola.py` | All the Crédito Agrícola logic, split into 6 numbered sections (search for `SECÇÃO`) |
+
+**Adding a bank:** create `app/services/statement_reports/<bank>.py` with `generate(source)` and `listing(source)` (copy `credito_agricola.py` as a starting point), then add it to `BANKS` there with its code from `app/services/banks.py` and a `detect` regex. The **Report** action and `--bank` then work for that bank's statements.
 
 ### How the numbers are calculated
 
@@ -170,7 +184,7 @@ You can run it from any folder (`~/42_Lisboa/personal/webable/create_relatorio e
 
 ### Fixing things (most common first)
 
-All of these are edits to the top of `scripts/create_relatorio.py` (**SECÇÃO 1 — CONFIGURAÇÃO**). You don't have to touch the rest.
+All of these are edits to the top of `app/services/statement_reports/credito_agricola.py` (**SECÇÃO 1 — CONFIGURAÇÃO**). In Docker, rebuild (`make run`) for the website to pick them up. You don't have to touch the rest.
 
 | Problem | Fix |
 |---------|-----|
@@ -257,7 +271,7 @@ Run the tests with `python -m unittest discover -s tests`.
 app/              FastAPI app: main.py (routes), models.py, services/, templates/, static/
 tests/            unit tests
 scripts/          install, backup, migrate and update scripts, create_relatorio.py
-create_relatorio  terminal spending report from a bank statement (see above)
+create_relatorio  spending report from a bank statement, terminal version (see above)
 docs/             static GitHub Pages install page (no backend, no data)
 Windows_Testing/  Windows desktop build without Docker (see its README)
 data/             your data, created on first run (not in git)

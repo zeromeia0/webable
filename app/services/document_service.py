@@ -40,7 +40,7 @@ def list_documents(db: Session, category_id: int) -> list[Document]:
     return (
         db.query(Document)
         .filter(Document.category_id == category_id)
-        .order_by(Document.created_at.desc())
+        .order_by(Document.doc_month.is_(None), Document.doc_month.desc(), Document.created_at.desc())
         .all()
     )
 
@@ -199,3 +199,61 @@ def delete_document(db: Session, root: Path, row: Document) -> None:
     _unlink(root, row.storage_rel_path)
     db.delete(row)
     db.commit()
+
+
+SPENDING_REPORT_CATEGORY = "Relatórios de gastos"
+SPENDING_REPORT_PREFIX = "Relatorio_Gastos_"
+
+
+def spending_report_category(db: Session, instance_id: int) -> DocumentCategory:
+    """Where generated spending reports go: the category that already holds Relatorio_Gastos_* files,
+    else one named SPENDING_REPORT_CATEGORY (created if missing)."""
+    hit = (
+        db.query(Document)
+        .filter(Document.instance_id == instance_id, Document.original_filename.like(SPENDING_REPORT_PREFIX + "%"))
+        .order_by(Document.created_at.desc())
+        .first()
+    )
+    if hit:
+        return hit.category
+    for cat in list_categories(db, instance_id):
+        if cat.name.casefold() == SPENDING_REPORT_CATEGORY.casefold():
+            return cat
+    cat = DocumentCategory(instance_id=instance_id, name=SPENDING_REPORT_CATEGORY)
+    db.add(cat)
+    db.commit()
+    db.refresh(cat)
+    return cat
+
+
+def save_generated_report(
+    db: Session,
+    root: Path,
+    inst: DatabaseInstance,
+    user_id: int,
+    *,
+    content: bytes,
+    filename: str,
+    doc_month: str | None,
+    source: str,
+) -> tuple[Document | None, bool, str | None]:
+    """Store a generated report in Other documents. Returns (document, created, error).
+
+    Same content already stored -> that document (created=False). Same name but different content
+    (e.g. regenerated after changing category rules) -> saved as ``<name>_v2.pdf``, ``_v3``… so an
+    older or hand-edited report is never overwritten.
+    """
+    cat = spending_report_category(db, inst.id)
+    digest = sha256_hex(content)
+    same = db.query(Document).filter(Document.category_id == cat.id, Document.sha256 == digest).first()
+    if same:
+        return same, False, None
+    stem = sanitize_original_filename(filename)[:-4]
+    name, n = f"{stem}.pdf", 1
+    taken = {d.original_filename for d in db.query(Document).filter(Document.category_id == cat.id).all()}
+    while name in taken:
+        n += 1
+        name = f"{stem}_v{n}.pdf"
+    row, err = save_document(db, root, inst, cat, user_id, content=content, original_filename=name,
+                             doc_month=doc_month, source=source)
+    return row, bool(row), err

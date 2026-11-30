@@ -106,3 +106,46 @@ class TestDocuments(_DbCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestGeneratedSpendingReport(_DbCase):
+    def _save(self, tag: str):
+        return document_service.save_generated_report(
+            self.db, self.root, self.inst, self.user.id,
+            content=_pdf(tag), filename="Relatorio_Gastos_Julho_2026.pdf", doc_month="2026-07", source="Webable · CA",
+        )
+
+    def test_creates_default_category_and_dedupes_same_content(self):
+        doc, created, err = self._save("a")
+        self.assertIsNone(err)
+        self.assertTrue(created)
+        self.assertEqual(doc.category.name, document_service.SPENDING_REPORT_CATEGORY)
+        self.assertEqual(doc.original_filename, "Relatorio_Gastos_Julho_2026.pdf")
+        self.assertEqual(doc.doc_month, "2026-07")
+        again, created2, _ = self._save("a")
+        self.assertFalse(created2)
+        self.assertEqual(again.id, doc.id)
+
+    def test_changed_report_gets_version_suffix(self):
+        self._save("a")
+        doc, created, _ = self._save("b")
+        self.assertTrue(created)
+        self.assertEqual(doc.original_filename, "Relatorio_Gastos_Julho_2026_v2.pdf")
+
+    def test_uses_category_already_holding_reports(self):
+        cat, _ = document_service.create_category(self.db, self.inst.id, "Claude Report")
+        document_service.save_document(self.db, self.root, self.inst, cat, self.user.id, content=_pdf("old"),
+                                       original_filename="Relatorio_Gastos_Agosto_2026.pdf", doc_month="2026-08",
+                                       source="Claude")
+        doc, _, _ = self._save("new")
+        self.assertEqual(doc.category_id, cat.id)
+
+
+class TestDocumentOrder(_DbCase):
+    def test_documents_listed_newest_month_first_undated_last(self):
+        cat, _ = document_service.create_category(self.db, self.inst.id, "Reports")
+        for i, month in enumerate(["2026-07", None, "2026-10", "2026-08"]):
+            document_service.save_document(self.db, self.root, self.inst, cat, self.user.id, content=_pdf(str(i)),
+                                           original_filename=f"f{i}.pdf", doc_month=month, source=None)
+        months = [d.doc_month for d in document_service.list_documents(self.db, cat.id)]
+        self.assertEqual(months, ["2026-10", "2026-08", "2026-07", None])

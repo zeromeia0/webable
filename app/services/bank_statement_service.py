@@ -11,6 +11,7 @@ from pathlib import Path
 from sqlalchemy.orm import Session
 
 from ..models import BankStatement, DatabaseInstance, WorkspaceMember
+from . import banks
 
 log = logging.getLogger("webable.bank_statement")
 
@@ -182,7 +183,7 @@ def list_for_instance(db: Session, instance_id: int) -> list[BankStatement]:
     return (
         db.query(BankStatement)
         .filter(BankStatement.instance_id == instance_id)
-        .order_by(BankStatement.created_at.desc())
+        .order_by(BankStatement.statement_month.desc(), BankStatement.created_at.desc())
         .all()
     )
 
@@ -219,6 +220,13 @@ def save_statement(
 
     excerpt = optional_text_excerpt(content)
     detected = detect_statement_period(excerpt)
+    # Known bank -> canonical name ("ca" -> "Crédito Agrícola"); otherwise kept as typed ("Other").
+    bank_name = banks.normalize_bank_name(bank_name)
+    if not bank_name:
+        from .statement_reports import detect_bank
+
+        found = detect_bank(excerpt)
+        bank_name = found.name if found else None
     typed = (statement_month or "").strip()[:7]
     if detected:
         sm = detected["month"]
@@ -267,7 +275,7 @@ def save_statement(
         original_filename=safe_name,
         stored_filename=stored,
         statement_month=sm,
-        bank_name=(bank_name or "").strip()[:120] or None,
+        bank_name=bank_name,
         file_size=len(content),
         sha256=digest,
         storage_rel_path=rel,

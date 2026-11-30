@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Create_relatorio.sh — gera o Relatório de Gastos de uma vez.
+# create_relatorio.sh — gera o Relatório de Gastos de uma vez.
 #
-#   ./Create_relatorio.sh                      -> usa o Extracto*.pdf mais recente em ~/Downloads
-#   ./Create_relatorio.sh caminho/extracto.pdf -> usa esse ficheiro
+#   ./create_relatorio.sh                      -> usa o Extracto*.pdf mais recente em ~/Downloads
+#   ./create_relatorio.sh caminho/extracto.pdf -> usa esse ficheiro
 #
 # O relatório é guardado em ~/money/Relatorio_Gastos_<Mês>_<Ano>.pdf e aberto no fim.
 # Muda OUT_DIR / SEARCH_DIR abaixo se quiseres outras pastas.

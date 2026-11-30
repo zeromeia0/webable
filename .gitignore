@@ -30,3 +30,6 @@ Thumbs.db
 
 # --- Manual SQLite backups (contain user data) ---
 *.db.backup-*
+
+# --- Generated spending reports (real bank data) ---
+Relatorio_*.pdf
