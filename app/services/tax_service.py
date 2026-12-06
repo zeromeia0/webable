@@ -308,9 +308,9 @@ def apply_to_month(finance_db: str, summary: dict, rules: list[dict] | None = No
     links = assignments(finance_db) if rules else {}
     month = str(summary.get("month", ""))
     incomes: list[tuple[str, int, str, float]] = [
-        ("recurring", i["id"], i["name"], float(i["amount"]))
+        ("recurring", i["id"], i["name"], amt)
         for i in summary.get("income_items") or []
-        if instance_service.recurring_active_in_month(i, month)
+        if (amt := instance_service.recurring_amount_in_month(i, month)) > 0
     ]
     incomes += [
         ("oneoff", o["id"], o.get("name", ""), abs(float(o.get("amount") or 0)))

@@ -104,6 +104,28 @@ class TestDocuments(_DbCase):
         self.assertEqual(self.db.query(Document).count(), 0)
 
 
+class TestBuildZip(unittest.TestCase):
+    def test_zip_has_every_file_with_unique_names(self):
+        import io
+        import zipfile
+
+        root = Path(tempfile.mkdtemp())
+        (root / "s").mkdir()
+        for n in ("a", "b", "c"):
+            (root / "s" / f"{n}.pdf").write_bytes(_pdf(n))
+        data = document_service.build_zip(root, [
+            ("Extrato.pdf", "s/a.pdf"), ("extrato.pdf", "s/b.pdf"), ("../evil.pdf", "s/c.pdf"),
+            ("missing.pdf", "s/nope.pdf"),
+        ])
+        zf = zipfile.ZipFile(io.BytesIO(data))
+        self.assertEqual(zf.namelist(), ["Extrato.pdf", "extrato (2).pdf", "evil.pdf"])
+        self.assertEqual(zf.read("evil.pdf"), _pdf("c"))
+
+    def test_zip_name(self):
+        self.assertEqual(document_service.zip_name("Relatórios: 2026/10"), "Relatórios_ 2026_10")
+        self.assertEqual(document_service.zip_name("  "), "documents")
+
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -149,3 +171,60 @@ class TestDocumentOrder(_DbCase):
                                            original_filename=f"f{i}.pdf", doc_month=month, source=None)
         months = [d.doc_month for d in document_service.list_documents(self.db, cat.id)]
         self.assertEqual(months, ["2026-10", "2026-08", "2026-07", None])
+
+
+class TestReportCategoryChoice(_DbCase):
+    def test_report_goes_to_chosen_category(self):
+        cat, _ = document_service.create_category(self.db, self.inst.id, "Emergency Fund Revolut")
+        doc, created, err = document_service.save_generated_report(
+            self.db, self.root, self.inst, self.user.id, content=_pdf("r"),
+            filename="Relatorio_Revolut_Outubro_2026.pdf", doc_month="2026-10", source="Webable · REV", category=cat,
+        )
+        self.assertIsNone(err)
+        self.assertTrue(created)
+        self.assertEqual(doc.category_id, cat.id)
+
+    def test_suggestion_prefers_same_reports_then_bank_name(self):
+        other, _ = document_service.create_category(self.db, self.inst.id, "Other")
+        rev, _ = document_service.create_category(self.db, self.inst.id, "Emergency Fund Revolut")
+        self.assertEqual(document_service.suggested_report_category(
+            self.db, self.inst.id, "Relatorio_Revolut_", "Revolut").id, rev.id)
+        document_service.save_document(self.db, self.root, self.inst, other, self.user.id, content=_pdf("x"),
+                                       original_filename="Relatorio_Revolut_Julho_2026.pdf", doc_month=None, source=None)
+        self.assertEqual(document_service.suggested_report_category(
+            self.db, self.inst.id, "Relatorio_Revolut_", "Revolut").id, other.id)
+        self.assertIsNone(document_service.suggested_report_category(self.db, self.inst.id, "Relatorio_Gastos_", "Novo Banco"))
+
+
+class TestMoveDocument(_DbCase):
+    def test_move_and_clash(self):
+        a, _ = document_service.create_category(self.db, self.inst.id, "A")
+        b, _ = document_service.create_category(self.db, self.inst.id, "B")
+        doc, _ = document_service.save_document(self.db, self.root, self.inst, a, self.user.id, content=_pdf("1"),
+                                                original_filename="x.pdf", doc_month=None, source=None)
+        self.assertIsNone(document_service.move_document(self.db, doc, b))
+        self.assertEqual(doc.category_id, b.id)
+        other, _ = document_service.save_document(self.db, self.root, self.inst, a, self.user.id, content=_pdf("2"),
+                                                  original_filename="x.pdf", doc_month=None, source=None)
+        self.assertIn("already has a file called", document_service.move_document(self.db, other, b))
+        self.assertEqual(other.category_id, a.id)
+
+
+class TestCategoryOrder(_DbCase):
+    def test_new_categories_go_last_and_order_is_saved(self):
+        a, _ = document_service.create_category(self.db, self.inst.id, "A")
+        b, _ = document_service.create_category(self.db, self.inst.id, "B")
+        c, _ = document_service.create_category(self.db, self.inst.id, "C")
+        names = lambda: [x.name for x in document_service.list_categories(self.db, self.inst.id)]  # noqa: E731
+        self.assertEqual(names(), ["A", "B", "C"])
+        self.assertIsNone(document_service.reorder_categories(self.db, self.inst.id, [c.id, a.id, b.id]))
+        self.assertEqual(names(), ["C", "A", "B"])
+        self.assertEqual(document_service.reorder_categories(self.db, self.inst.id, [999]), "Unknown category.")
+        d, _ = document_service.create_category(self.db, self.inst.id, "D")
+        self.assertEqual(names(), ["C", "A", "B", "D"])
+
+    def test_collapse(self):
+        a, _ = document_service.create_category(self.db, self.inst.id, "A")
+        self.assertFalse(a.collapsed)
+        document_service.set_collapsed(self.db, a, True)
+        self.assertTrue(document_service.get_category(self.db, self.inst.id, a.id).collapsed)

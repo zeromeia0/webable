@@ -1,0 +1,17 @@
+# Keep the Docker build context small and free of personal data.
+data/
+.git/
+.venv/
+.cache/
+dist/
+tests/
+docs/
+packaging/
+**/__pycache__/
+**/*.pyc
+*.db
+*.db.backup-*
+webable-data-backup-*/
+Relatorio_*.pdf
+.env
+.env.*

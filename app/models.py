@@ -11,6 +11,10 @@ class User(Base):
     username = Column(String(120), unique=True, index=True, nullable=False)
     password_hash = Column(String(256), nullable=False)
     enable_iefp_mode = Column(Boolean, default=False, nullable=False)
+    # Admins can restart/update the server, build releases and open sign-ups. The first account is admin.
+    is_admin = Column(Boolean, default=False, nullable=False)
+    # Set when the password is publicly known (old builds seeded accounts with default passwords).
+    must_change_password = Column(Boolean, default=False, nullable=False)
     active_workspace_id = Column(Integer, ForeignKey("database_instances.id"), nullable=True, index=True)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
@@ -20,6 +24,28 @@ class User(Base):
     wishlist_items = relationship("WishlistItem", back_populates="owner", cascade="all, delete-orphan")
     notes = relationship("UserNote", back_populates="owner", cascade="all, delete-orphan")
     workspace_memberships = relationship("WorkspaceMember", back_populates="user", cascade="all, delete-orphan")
+
+
+class UserSession(Base):
+    """A login session. Only the SHA-256 of the cookie token is stored."""
+
+    __tablename__ = "user_sessions"
+
+    id = Column(Integer, primary_key=True)
+    token_hash = Column(String(64), unique=True, index=True, nullable=False)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    last_seen_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    expires_at = Column(DateTime, nullable=False)
+
+
+class AppSetting(Base):
+    """Server-wide key/value settings (e.g. whether new sign-ups are allowed)."""
+
+    __tablename__ = "app_settings"
+
+    key = Column(String(80), primary_key=True)
+    value = Column(Text, nullable=False, default="")
 
 
 class DatabaseInstance(Base):
@@ -169,6 +195,8 @@ class DocumentCategory(Base):
     id = Column(Integer, primary_key=True, index=True)
     instance_id = Column(Integer, ForeignKey("database_instances.id"), nullable=False, index=True)
     name = Column(String(80), nullable=False)
+    position = Column(Integer, default=0, nullable=False)       # order of the cards (user-chosen)
+    collapsed = Column(Boolean, default=False, nullable=False)  # card folded in the page
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
     instance = relationship("DatabaseInstance", back_populates="document_categories")

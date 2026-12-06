@@ -1,0 +1,13 @@
+# systemd USER unit template for `make install-release-helper` (@REPO_DIR@ is replaced).
+[Unit]
+Description=Webable release helper (builds the Windows installer in VirtualBox and publishes it)
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/env bash @REPO_DIR@/scripts/webable-release-watcher.sh
+WorkingDirectory=@REPO_DIR@
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

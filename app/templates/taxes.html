@@ -1,17 +1,9 @@
-<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Taxes — {{ instance.name }} — Webable</title>
-  <script src="https://cdn.tailwindcss.com"></script>
+{% extends "layouts/app.html" %}
+{% block title %}Taxes — {{ instance.name }} — Webable{% endblock %}
+{% block head %}
   <script src="/static/js/webable-currency.js"></script>
-</head>
-<body class="bg-slate-950 text-slate-100 min-h-screen">
-  <div class="flex flex-col md:flex-row min-h-screen">
-    {% include "partials/app_sidebar.html" %}
-    <div class="flex-1 min-w-0 flex flex-col">
-    {% include "partials/app_topbar.html" %}
+{% endblock %}
+{% block main %}
   <main class="flex-1 max-w-6xl w-full mx-auto p-6 md:p-10 space-y-8 pb-20">
     <header class="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4">
       <div>
@@ -28,6 +20,102 @@
       </label>
       {% endif %}
     </header>
+
+    <section id="pt-calculator" class="rounded-2xl border border-emerald-900/50 bg-emerald-950/10 p-5 md:p-6 space-y-5">
+      <div>
+        <h2 class="text-lg font-semibold text-emerald-100">Portugal salary calculator</h2>
+        <p class="text-xs text-slate-400 mt-1 max-w-3xl">Type what you earn per year (gross) and see what's left after IRS and Social Security. Uses the official IRS brackets, the specific deduction, IRS Jovem and the solidarity surcharge. It's the final yearly tax (after the IRS settlement), single taxpayer, no dependants. Nothing is saved to your data.</p>
+      </div>
+      <form id="ptForm" class="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end" onsubmit="return false">
+        <label class="text-xs text-slate-400">Gross per year (€)
+          <input name="gross_annual" inputmode="decimal" placeholder="e.g. 20000" class="mt-1 block w-full rounded-lg bg-slate-800 border border-slate-600 px-3 py-2 text-sm tabular-nums" />
+        </label>
+        <label class="text-xs text-slate-400">Age
+          <input name="age" inputmode="numeric" value="22" class="mt-1 block w-full rounded-lg bg-slate-800 border border-slate-600 px-3 py-2 text-sm tabular-nums" />
+        </label>
+        <label class="text-xs text-slate-400">IRS Jovem
+          <select name="irs_jovem_year" class="mt-1 block w-full rounded-lg bg-slate-800 border border-slate-600 px-3 py-2 text-sm">
+            <option value="0">Not using it</option>
+            <option value="1" selected>Year 1 — 100% exempt</option>
+            <option value="2">Year 2 — 75% exempt</option>
+            <option value="3">Year 3 — 75% exempt</option>
+            <option value="4">Year 4 — 75% exempt</option>
+            <option value="5">Year 5 — 50% exempt</option>
+            <option value="6">Year 6 — 50% exempt</option>
+            <option value="7">Year 7 — 50% exempt</option>
+            <option value="8">Year 8 — 25% exempt</option>
+            <option value="9">Year 9 — 25% exempt</option>
+            <option value="10">Year 10 — 25% exempt</option>
+          </select>
+        </label>
+        <label class="text-xs text-slate-400">Tax year
+          <select name="year" class="mt-1 block w-full rounded-lg bg-slate-800 border border-slate-600 px-3 py-2 text-sm">
+            {% for y in pt_tax_options.years %}
+            <option value="{{ y.year }}" {% if y.year == pt_tax_options.default_year %}selected{% endif %}>{{ y.label }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label class="text-xs text-slate-400">Type of work
+          <select name="category" class="mt-1 block w-full rounded-lg bg-slate-800 border border-slate-600 px-3 py-2 text-sm">
+            <option value="A">Employee (contract)</option>
+            <option value="B">Self-employed (recibos verdes)</option>
+          </select>
+        </label>
+        <label class="text-xs text-slate-400">Paid in
+          <select name="payments_per_year" class="mt-1 block w-full rounded-lg bg-slate-800 border border-slate-600 px-3 py-2 text-sm">
+            <option value="14">14 payments (with holiday &amp; Christmas)</option>
+            <option value="12">12 payments</option>
+          </select>
+        </label>
+        <label class="text-xs text-slate-400">Deductions off the tax (€)
+          <input name="collection_deductions" inputmode="decimal" value="{{ pt_tax_options.default_collection_deductions|int }}" title="Deduções à coleta: general expenses (up to 250 €), health, education, rent, invoices…" class="mt-1 block w-full rounded-lg bg-slate-800 border border-slate-600 px-3 py-2 text-sm tabular-nums" />
+        </label>
+        <div id="ptSsExemptWrap" class="hidden pb-2">
+          <label class="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+            <input type="checkbox" name="ss_exempt" class="accent-emerald-500" /> First 12 months — no Social Security
+          </label>
+        </div>
+        <div class="sm:col-span-2 lg:col-span-4">
+          <p class="text-xs text-slate-400 mb-1">Add other taxes <span class="text-slate-500">(your taxes from the list below)</span></p>
+          <div id="ptExtras" class="flex flex-wrap gap-x-4 gap-y-1"></div>
+        </div>
+      </form>
+
+      <div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="rounded-xl border border-slate-800 bg-slate-900/80 p-4">
+          <p class="text-xs font-medium uppercase tracking-wide text-slate-500">After tax · per year</p>
+          <p id="ptNet" class="text-2xl font-semibold mt-2 tabular-nums text-emerald-300">—</p>
+        </div>
+        <div class="rounded-xl border border-slate-800 bg-slate-900/80 p-4">
+          <p class="text-xs font-medium uppercase tracking-wide text-slate-500">After tax · per month</p>
+          <p id="ptNetMonth" class="text-2xl font-semibold mt-2 tabular-nums text-emerald-300">—</p>
+          <p id="ptNetMonthNote" class="text-xs text-slate-500 mt-1"></p>
+        </div>
+        <div class="rounded-xl border border-slate-800 bg-slate-900/80 p-4">
+          <p class="text-xs font-medium uppercase tracking-wide text-slate-500">Total taxes · per year</p>
+          <p id="ptTax" class="text-2xl font-semibold mt-2 tabular-nums text-rose-300">—</p>
+          <p id="ptRate" class="text-xs text-slate-500 mt-1"></p>
+        </div>
+        <div class="rounded-xl border border-slate-800 bg-slate-900/80 p-4">
+          <p class="text-xs font-medium uppercase tracking-wide text-slate-500">Gross</p>
+          <p id="ptGross" class="text-2xl font-semibold mt-2 tabular-nums text-sky-200">—</p>
+          <p id="ptGrossMonth" class="text-xs text-slate-500 mt-1"></p>
+        </div>
+      </div>
+
+      <div class="grid lg:grid-cols-2 gap-4">
+        <div class="rounded-xl bg-slate-900/70 border border-slate-800 p-4">
+          <h3 class="text-sm font-semibold mb-2">Where the money goes</h3>
+          <table class="w-full text-sm"><tbody id="ptLines"></tbody></table>
+        </div>
+        <div class="rounded-xl bg-slate-900/70 border border-slate-800 p-4">
+          <h3 class="text-sm font-semibold mb-2">How IRS was calculated</h3>
+          <table class="w-full text-xs text-slate-300"><tbody id="ptSteps"></tbody></table>
+        </div>
+      </div>
+      <ul id="ptNotes" class="text-xs text-amber-200/90 space-y-0.5"></ul>
+      <p id="ptErr" class="text-xs text-rose-300 min-h-[1rem]"></p>
+    </section>
 
     <section class="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
       <div class="rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
@@ -109,232 +197,9 @@
       <p class="text-xs text-slate-500 mt-4">Then <a href="/instances/{{ instance.id }}#long-range-section" class="text-indigo-300 underline">run the database calculation</a> to see before-tax and after-tax results month by month.</p>
     </section>
   </main>
-    </div>
-  </div>
+{% endblock %}
+{% block after_shell %}
   <script id="txJson" type="application/json">{{ taxes | tojson }}</script>
-  <script>
-    (function () {
-      const INSTANCE_ID = {{ instance.id }};
-      const CAN_EDIT = {{ 'true' if can_edit else 'false' }};
-      let DATA = {};
-      try { DATA = JSON.parse(document.getElementById('txJson').textContent || '{}'); } catch (e) { DATA = {}; }
-      let editingId = null;
-      let tryChecked = null;
-
-      function fmt(n) {
-        if (window.WebableCurrency && window.WebableCurrency.format) return window.WebableCurrency.format(Number(n) || 0);
-        return Number(n || 0).toFixed(2);
-      }
-      function esc(s) {
-        return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
-          return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
-        });
-      }
-      function num(v) {
-        const n = Number(String(v == null ? '' : v).trim().replace(/\s/g, '').replace(',', '.'));
-        return Number.isFinite(n) ? n : 0;
-      }
-      function rateText(r) {
-        const parts = [];
-        if (r.rate_pct) parts.push(r.rate_pct + '%');
-        if (r.fixed_monthly) parts.push(fmt(r.fixed_monthly));
-        return parts.join(' + ');
-      }
-
-      // Same rule as tax_service.tax_on_amount: Σ(rate% × amount + fixed), never more than the amount.
-      function taxOn(amount, rules) {
-        let total = 0;
-        const lines = rules.map(function (r) {
-          let amt = amount * r.rate_pct / 100 + r.fixed_monthly;
-          amt = Math.min(amt, Math.max(0, amount - total));
-          total += amt;
-          return { name: r.name, amount: Math.round(amt * 100) / 100 };
-        });
-        return { total: Math.round(total * 100) / 100, lines: lines };
-      }
-
-      async function api(method, url, body) {
-        const res = await fetch(url, {
-          method: method,
-          credentials: 'same-origin',
-          headers: body ? { 'Content-Type': 'application/json' } : {},
-          body: body ? JSON.stringify(body) : undefined
-        });
-        const data = await res.json().catch(function () { return {}; });
-        if (!res.ok) throw new Error(data.detail || ('Request failed (' + res.status + ')'));
-        return data;
-      }
-
-      function renderSummary() {
-        const c = DATA.current_month || {};
-        const tx = c.taxes || {};
-        document.getElementById('txPre').textContent = fmt(c.income_pre_tax);
-        document.getElementById('txTax').textContent = fmt(tx.total_tax || 0);
-        document.getElementById('txRate').textContent = (tx.effective_rate_pct || 0) + '% effective · ' + (c.month || '');
-        document.getElementById('txPost').textContent = fmt(c.income_after_tax);
-        const sav = document.getElementById('txSav');
-        sav.innerHTML = '<span class="text-slate-300">' + fmt(c.savings_pre_tax) + '</span> <span class="text-slate-600">→</span> <span class="' + ((c.savings_after_tax || 0) < 0 ? 'text-rose-300' : 'text-emerald-300') + '">' + fmt(c.savings_after_tax) + '</span>';
-      }
-
-      function thisMonth(rule) {
-        if (!rule.active) return '<span class="text-slate-500 text-xs">off</span>';
-        const lines = ((DATA.current_month || {}).taxes || {}).lines || [];
-        const hit = lines.find(function (l) { return l.name === rule.name; });
-        return fmt(hit ? hit.amount : 0);
-      }
-
-      function appliedTo(rule) {
-        const tags = (rule.incomes || []).map(function (i) {
-          return '<span class="inline-block rounded bg-slate-800 border border-slate-700 px-1.5 py-0.5 text-[11px] text-slate-200 mr-1 mb-1">' + esc(i.name) + (i.kind === 'oneoff' ? ' <span class="text-slate-500">one-time</span>' : '') + '</span>';
-        });
-        if (rule.on_investments) tags.push('<span class="inline-block rounded bg-amber-500/10 border border-amber-500/30 px-1.5 py-0.5 text-[11px] text-amber-200 mr-1 mb-1">investment gains</span>');
-        return tags.join('') || '<span class="text-xs text-slate-500">Not assigned — tick it on an income</span>';
-      }
-
-      function rowHtml(r) {
-        if (editingId === r.id) {
-          return '<tr class="border-b border-slate-800/80 bg-slate-800/40 align-top" data-id="' + r.id + '">' +
-            '<td class="py-2 pr-2"><input data-f="name" maxlength="120" value="' + esc(r.name) + '" class="w-full rounded bg-slate-900 border border-slate-600 px-2 py-1 text-sm" /></td>' +
-            '<td class="text-right pr-2 py-2"><input data-f="rate_pct" inputmode="decimal" value="' + r.rate_pct + '" class="w-20 text-right rounded bg-slate-900 border border-slate-600 px-2 py-1 text-sm" /></td>' +
-            '<td class="text-right pr-2 py-2"><input data-f="fixed_monthly" inputmode="decimal" value="' + r.fixed_monthly + '" class="w-24 text-right rounded bg-slate-900 border border-slate-600 px-2 py-1 text-sm" /></td>' +
-            '<td class="pl-4 py-2"><label class="inline-flex items-center gap-1.5 text-xs text-slate-300"><input data-f="on_investments" type="checkbox"' + (r.on_investments ? ' checked' : '') + ' class="accent-amber-500" /> also investment gains</label></td>' +
-            '<td></td>' +
-            '<td class="text-right whitespace-nowrap space-x-2 py-2"><button type="button" data-act="save" class="text-emerald-300 hover:text-emerald-200 text-xs font-medium">Save</button>' +
-            '<button type="button" data-act="cancel" class="text-slate-400 hover:text-slate-200 text-xs">Cancel</button></td></tr>';
-        }
-        const actions = CAN_EDIT
-          ? '<button type="button" data-act="toggle" class="text-slate-300 hover:text-white text-xs">' + (r.active ? 'Turn off' : 'Turn on') + '</button>' +
-            '<button type="button" data-act="edit" class="text-indigo-300 hover:text-indigo-200 text-xs font-medium">Edit</button>' +
-            '<button type="button" data-act="delete" class="text-rose-400 hover:text-rose-300 text-xs">Delete</button>'
-          : '';
-        return '<tr class="border-b border-slate-800/80 align-top' + (r.active ? '' : ' opacity-50') + '" data-id="' + r.id + '">' +
-          '<td class="py-2 pr-2 text-slate-100">' + esc(r.name) + '</td>' +
-          '<td class="text-right tabular-nums pr-2 py-2">' + (r.rate_pct ? r.rate_pct + '%' : '—') + '</td>' +
-          '<td class="text-right tabular-nums pr-2 py-2">' + (r.fixed_monthly ? fmt(r.fixed_monthly) : '—') + '</td>' +
-          '<td class="pl-4 py-2">' + appliedTo(r) + '</td>' +
-          '<td class="text-right tabular-nums pr-2 py-2 text-rose-300">' + thisMonth(r) + '</td>' +
-          '<td class="text-right whitespace-nowrap space-x-2 py-2">' + actions + '</td></tr>';
-      }
-
-      function renderRows() {
-        const rules = DATA.rules || [];
-        document.getElementById('txRows').innerHTML = rules.length
-          ? rules.map(rowHtml).join('')
-          : '<tr><td colspan="6" class="py-4 text-slate-500">No taxes yet. Until you create and assign one, incomes are treated as already after tax.</td></tr>';
-      }
-
-      function renderAddIncomes() {
-        const box = document.querySelector('#txAddIncomes [data-income-list]');
-        if (!box) return;
-        const incomes = DATA.incomes || [];
-        box.innerHTML = incomes.length ? incomes.map(function (i) {
-          return '<label class="inline-flex items-center gap-1.5 text-xs text-slate-200 cursor-pointer"><input type="checkbox" name="income_ids" value="' + i.id + '" class="accent-indigo-500" /> ' +
-            esc(i.name) + ' <span class="text-slate-500">' + fmt(i.amount) + '</span></label>';
-        }).join('') : '<span class="text-xs text-slate-500">No recurring incomes yet.</span>';
-      }
-
-      function renderTry() {
-        const box = document.getElementById('txTryTaxes');
-        const rules = (DATA.rules || []).filter(function (r) { return r.active; });
-        if (tryChecked === null) tryChecked = rules.map(function (r) { return r.id; });
-        box.innerHTML = rules.length ? rules.map(function (r) {
-          return '<label class="inline-flex items-center gap-1.5 text-xs text-slate-200 cursor-pointer"><input type="checkbox" data-try value="' + r.id + '"' +
-            (tryChecked.indexOf(r.id) >= 0 ? ' checked' : '') + ' class="accent-rose-500" /> ' + esc(r.name) + ' <span class="text-slate-500">' + rateText(r) + '</span></label>';
-        }).join('') : '<span class="text-xs text-slate-500">Create a tax first.</span>';
-        computeTry();
-      }
-
-      function computeTry() {
-        const amount = Math.max(0, num(document.getElementById('txTryAmount').value));
-        const rules = (DATA.rules || []).filter(function (r) { return r.active && tryChecked.indexOf(r.id) >= 0; });
-        const r = taxOn(amount, rules);
-        document.getElementById('txTryPre').textContent = fmt(amount);
-        document.getElementById('txTryTax').textContent = fmt(r.total);
-        document.getElementById('txTryPost').textContent = fmt(amount - r.total);
-        document.getElementById('txTryLines').innerHTML = r.lines.map(function (l) {
-          return '<li>' + esc(l.name) + ': ' + fmt(l.amount) + '</li>';
-        }).join('') || '<li>No taxes ticked.</li>';
-      }
-
-      function render() {
-        renderSummary();
-        renderRows();
-        renderAddIncomes();
-        renderTry();
-      }
-
-      function apply(d) { DATA = d; render(); }
-
-      document.getElementById('txTryTaxes').addEventListener('change', function () {
-        tryChecked = Array.prototype.map.call(document.querySelectorAll('[data-try]:checked'), function (c) { return Number(c.value); });
-        computeTry();
-      });
-      document.getElementById('txTryAmount').addEventListener('input', computeTry);
-
-      document.getElementById('txRows').addEventListener('click', function (e) {
-        const btn = e.target.closest('button[data-act]');
-        if (!btn) return;
-        const tr = btn.closest('tr[data-id]');
-        const id = Number(tr.getAttribute('data-id'));
-        const rule = (DATA.rules || []).find(function (r) { return r.id === id; });
-        const act = btn.getAttribute('data-act');
-        const url = '/instances/' + INSTANCE_ID + '/api/taxes/' + id;
-        if (act === 'edit') { editingId = id; renderRows(); return; }
-        if (act === 'cancel') { editingId = null; renderRows(); return; }
-        if (act === 'toggle') { api('POST', url, { active: !rule.active }).then(apply).catch(function (err) { alert(err.message); }); return; }
-        if (act === 'delete') {
-          if (!confirm('Delete the tax "' + rule.name + '"? It will be removed from every income it is assigned to.')) return;
-          api('DELETE', url).then(apply).catch(function (err) { alert(err.message); });
-          return;
-        }
-        if (act === 'save') {
-          api('POST', url, {
-            name: tr.querySelector('[data-f="name"]').value,
-            rate_pct: tr.querySelector('[data-f="rate_pct"]').value,
-            fixed_monthly: tr.querySelector('[data-f="fixed_monthly"]').value,
-            on_investments: tr.querySelector('[data-f="on_investments"]').checked,
-            note: rule.note,
-            active: rule.active
-          }).then(function (d) { editingId = null; apply(d); }).catch(function (err) { alert(err.message); });
-        }
-      });
-
-      const addForm = document.getElementById('txAddForm');
-      if (addForm) {
-        addForm.addEventListener('submit', async function (e) {
-          e.preventDefault();
-          const msg = document.getElementById('txAddMsg');
-          const btn = addForm.querySelector('button[type="submit"]');
-          const incomeIds = Array.prototype.map.call(addForm.querySelectorAll('input[name=income_ids]:checked'), function (c) { return Number(c.value); });
-          btn.disabled = true;
-          try {
-            const d = await api('POST', '/instances/' + INSTANCE_ID + '/api/taxes', {
-              name: addForm.elements.name.value,
-              rate_pct: addForm.elements.rate_pct.value,
-              fixed_monthly: addForm.elements.fixed_monthly.value,
-              on_investments: addForm.elements.on_investments.checked,
-              income_ids: incomeIds
-            });
-            addForm.reset();
-            msg.className = 'text-xs mt-2 min-h-[1rem] text-emerald-300';
-            msg.textContent = incomeIds.length
-              ? 'Tax created and assigned to ' + incomeIds.length + ' income' + (incomeIds.length > 1 ? 's' : '') + '.'
-              : 'Tax created — tick it on an income (Add / Edit income) to apply it.';
-            tryChecked = null;
-            apply(d);
-          } catch (err) {
-            msg.className = 'text-xs mt-2 min-h-[1rem] text-rose-300';
-            msg.textContent = err.message;
-          } finally {
-            btn.disabled = false;
-          }
-        });
-      }
-
-      document.addEventListener('webable:currency', render);
-      render();
-    })();
-  </script>
-  {% include "partials/global_fab_stack.html" %}
-</body>
-</html>
+  <script type="application/json" id="wb-data-taxes-1">{{ {"instance_id": instance.id, "can_edit": true if can_edit else false} | tojson }}</script>
+  <script src="/static/js/pages/taxes-1.js"></script>
+{% endblock %}

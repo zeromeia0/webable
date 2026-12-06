@@ -33,3 +33,9 @@ Thumbs.db
 
 # --- Generated spending reports (real bank data) ---
 Relatorio_*.pdf
+
+# --- Build tool cache (Tailwind CLI) ---
+.cache/
+
+# --- Build outputs (Windows installer etc.) ---
+dist/

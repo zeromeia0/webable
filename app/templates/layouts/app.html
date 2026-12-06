@@ -1,0 +1,17 @@
+{#-
+  Signed-in pages: sidebar + top bar + the page's <main>.
+  Blocks: title, head, main, after_shell (modals etc.), fab (floating buttons; empty to hide), scripts.
+-#}
+{% extends "base.html" %}
+{% block body %}
+  <div class="flex flex-col md:flex-row min-h-screen">
+    {% include "partials/app_sidebar.html" %}
+    <div class="flex-1 min-w-0 flex flex-col">
+      {% include "partials/app_topbar.html" %}
+      {% block main %}{% endblock %}
+    </div>
+  </div>
+{% block after_shell %}{% endblock %}
+{% block fab %}{% include "partials/global_fab_stack.html" %}{% endblock %}
+{% block scripts %}{% endblock %}
+{% endblock %}

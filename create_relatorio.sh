@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # create_relatorio.sh — gera o Relatório de Gastos de uma vez.
 #
-#   ./create_relatorio.sh                      -> usa o Extracto*.pdf mais recente em ~/Downloads
+#   ./create_relatorio.sh                      -> usa o Extracto*/Extrato*.pdf mais recente em ~/Downloads
 #   ./create_relatorio.sh caminho/extracto.pdf -> usa esse ficheiro
 #
 # O relatório é guardado em ~/money/Relatorio_Gastos_<Mês>_<Ano>.pdf e aberto no fim.
@@ -16,9 +16,9 @@ DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 if [ $# -ge 1 ]; then
     EXTRACTO="$1"
 else
-    EXTRACTO="$(ls -t "$SEARCH_DIR"/Extracto*.pdf 2>/dev/null | head -1 || true)"
+    EXTRACTO="$(ls -t "$SEARCH_DIR"/Extracto*.pdf "$SEARCH_DIR"/Extrato*.pdf 2>/dev/null | head -1 || true)"
     if [ -z "$EXTRACTO" ]; then
-        echo "Nenhum Extracto*.pdf em $SEARCH_DIR. Uso: $0 caminho/extracto.pdf" >&2
+        echo "Nenhum Extracto*.pdf / Extrato*.pdf em $SEARCH_DIR. Uso: $0 caminho/extracto.pdf" >&2
         exit 1
     fi
 fi

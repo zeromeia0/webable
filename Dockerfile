@@ -8,9 +8,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# Optional PDF/chart stack may need font libs on some platforms; curl is used by healthchecks.
+# curl is used by healthchecks. poppler-utils (pdftotext) reads bank statements: pypdf alone
+# gets no text out of some banks' PDFs (e.g. Novo Banco).
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends curl \
+    && apt-get install -y --no-install-recommends curl poppler-utils \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .

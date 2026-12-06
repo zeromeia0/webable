@@ -5,6 +5,8 @@ from __future__ import annotations
 import logging
 import re
 import uuid
+import zipfile
+from io import BytesIO
 from pathlib import Path
 
 from sqlalchemy.orm import Session
@@ -31,9 +33,28 @@ def list_categories(db: Session, instance_id: int) -> list[DocumentCategory]:
     return (
         db.query(DocumentCategory)
         .filter(DocumentCategory.instance_id == instance_id)
-        .order_by(DocumentCategory.created_at.asc(), DocumentCategory.id.asc())
+        .order_by(DocumentCategory.position.asc(), DocumentCategory.created_at.asc(), DocumentCategory.id.asc())
         .all()
     )
+
+
+def reorder_categories(db: Session, instance_id: int, ids: list[int]) -> str | None:
+    """Save the order of the category cards. ``ids``: every category of the workspace, top first
+    (ids not listed keep their relative order after the listed ones)."""
+    cats = list_categories(db, instance_id)
+    by_id = {c.id: c for c in cats}
+    if any(i not in by_id for i in ids):
+        return "Unknown category."
+    order = [by_id[i] for i in dict.fromkeys(ids)] + [c for c in cats if c.id not in set(ids)]
+    for pos, c in enumerate(order):
+        c.position = pos
+    db.commit()
+    return None
+
+
+def set_collapsed(db: Session, cat: DocumentCategory, collapsed: bool) -> None:
+    cat.collapsed = bool(collapsed)
+    db.commit()
 
 
 def list_documents(db: Session, category_id: int) -> list[Document]:
@@ -74,7 +95,8 @@ def create_category(db: Session, instance_id: int, name: str) -> tuple[DocumentC
         return None, "You already have a category with that name."
     if db.query(DocumentCategory).filter(DocumentCategory.instance_id == instance_id).count() >= MAX_CATEGORIES:
         return None, f"You can have at most {MAX_CATEGORIES} categories."
-    row = DocumentCategory(instance_id=instance_id, name=clean)
+    last = max((c.position for c in list_categories(db, instance_id)), default=-1)
+    row = DocumentCategory(instance_id=instance_id, name=clean, position=last + 1)
     db.add(row)
     db.commit()
     db.refresh(row)
@@ -195,6 +217,23 @@ def rename_document(db: Session, row: Document, new_name: str) -> str | None:
     return None
 
 
+def move_document(db: Session, row: Document, cat: DocumentCategory) -> str | None:
+    """Put a document in another category of the same workspace (the PDF itself is untouched)."""
+    if cat.instance_id != row.instance_id:
+        return "Category not found."
+    if cat.id == row.category_id:
+        return None
+    q = db.query(Document).filter(Document.category_id == cat.id, Document.id != row.id)
+    if q.filter(Document.original_filename == row.original_filename).first():
+        return f"{cat.name} already has a file called {row.original_filename}. Rename one of them first."
+    if q.filter(Document.sha256 == row.sha256).first():
+        return f"{cat.name} already has this same file."
+    row.category_id = cat.id
+    db.commit()
+    db.refresh(row)
+    return None
+
+
 def delete_document(db: Session, root: Path, row: Document) -> None:
     _unlink(root, row.storage_rel_path)
     db.delete(row)
@@ -226,6 +265,42 @@ def spending_report_category(db: Session, instance_id: int) -> DocumentCategory:
     return cat
 
 
+def suggested_report_category(
+    db: Session, instance_id: int, filename_prefix: str, bank_name: str | None = None
+) -> DocumentCategory | None:
+    """Category to pre-select in the "Report" popup: the one that already holds reports with the
+    same name prefix (e.g. ``Relatorio_Revolut_``), else one whose name mentions the bank, else
+    the spending-reports category if it exists. None if nothing fits (the popup then asks)."""
+    hit = (
+        db.query(Document)
+        .filter(Document.instance_id == instance_id, Document.original_filename.like(filename_prefix + "%"))
+        .order_by(Document.created_at.desc())
+        .first()
+    )
+    if hit:
+        return hit.category
+    cats = list_categories(db, instance_id)
+    if bank_name:
+        from .banks import fold
+
+        b = fold(bank_name)
+        for c in cats:
+            if b and b in fold(c.name):
+                return c
+    if filename_prefix == SPENDING_REPORT_PREFIX:
+        hit = (
+            db.query(Document)
+            .filter(Document.instance_id == instance_id, Document.original_filename.like(SPENDING_REPORT_PREFIX + "%"))
+            .first()
+        )
+        if hit:
+            return hit.category
+    for c in cats:
+        if c.name.casefold() == SPENDING_REPORT_CATEGORY.casefold():
+            return c
+    return None
+
+
 def save_generated_report(
     db: Session,
     root: Path,
@@ -236,14 +311,17 @@ def save_generated_report(
     filename: str,
     doc_month: str | None,
     source: str,
+    category: DocumentCategory | None = None,
 ) -> tuple[Document | None, bool, str | None]:
     """Store a generated report in Other documents. Returns (document, created, error).
+
+    ``category``: where the user chose to put it; None -> spending_report_category().
 
     Same content already stored -> that document (created=False). Same name but different content
     (e.g. regenerated after changing category rules) -> saved as ``<name>_v2.pdf``, ``_v3``… so an
     older or hand-edited report is never overwritten.
     """
-    cat = spending_report_category(db, inst.id)
+    cat = category or spending_report_category(db, inst.id)
     digest = sha256_hex(content)
     same = db.query(Document).filter(Document.category_id == cat.id, Document.sha256 == digest).first()
     if same:
@@ -257,3 +335,32 @@ def save_generated_report(
     row, err = save_document(db, root, inst, cat, user_id, content=content, original_filename=name,
                              doc_month=doc_month, source=source)
     return row, bool(row), err
+
+
+def zip_name(name: str) -> str:
+    """Safe name for a .zip / folder made from a category name."""
+    base = re.sub(r'[\x00-\x1f<>:"/\\|?*]', "_", (name or "").strip()).strip(" .")
+    return base or "documents"
+
+
+def build_zip(root: Path, files: list[tuple[str, str]]) -> bytes:
+    """ZIP of ``(filename, storage_rel_path)`` pairs. Missing files are skipped and names made
+    unique (``x.pdf``, ``x (2).pdf``) so nothing is overwritten inside the archive. PDFs are
+    already compressed, so they're stored as-is."""
+    buf = BytesIO()
+    used: set[str] = set()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_STORED) as zf:
+        for name, rel in files:
+            path = root / rel
+            if not path.is_file():
+                log.warning("zip: missing file %s", rel)
+                continue
+            name = Path(name or path.name).name or path.name
+            stem, ext = (name[:-4], ".pdf") if name.lower().endswith(".pdf") else (name, "")
+            out, n = name, 1
+            while out.lower() in used:
+                n += 1
+                out = f"{stem} ({n}){ext}"
+            used.add(out.lower())
+            zf.write(path, out)
+    return buf.getvalue()

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import threading
 import time
 from datetime import datetime, timezone
@@ -10,6 +11,8 @@ from pathlib import Path
 from typing import Any
 from urllib.error import URLError
 from urllib.request import urlopen
+
+log = logging.getLogger(__name__)
 
 # Frankfurter is free, no API key; ECB-based daily rates.
 FRANKFURTER_URL = "https://api.frankfurter.app/latest?from=EUR&to=USD,GBP,BRL"
@@ -186,5 +189,5 @@ def maintenance_loop(root: Path) -> None:
         time.sleep(300)
         try:
             ensure_fresh_rates(root)
-        except Exception:
-            pass
+        except Exception:  # keep the background loop alive; rates are retried next tick
+            log.warning("FX rate refresh failed", exc_info=True)

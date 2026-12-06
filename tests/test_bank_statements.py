@@ -72,14 +72,15 @@ class TestSaveStatementMonth(unittest.TestCase):
         self.db.commit()
         self.user = user
 
-    def _save(self, month, text):
+    def _save(self, month, text, bank_name=None, filename=None):
         orig = bank_statement_service.optional_text_excerpt
         bank_statement_service.optional_text_excerpt = lambda content, max_chars=8000: text
         try:
             body = b"%PDF-1.4\n" + text.encode() + b"\n%%EOF"
             return bank_statement_service.save_statement(
                 self.db, self.root, self.inst, self.user.id,
-                content=body, original_filename=f"s{month}{len(text)}.pdf", statement_month=month, bank_name=None,
+                content=body, original_filename=filename or f"s{month}{len(text)}.pdf",
+                statement_month=month, bank_name=bank_name,
             )
         finally:
             bank_statement_service.optional_text_excerpt = orig
@@ -101,6 +102,26 @@ class TestSaveStatementMonth(unittest.TestCase):
         self.assertFalse(row.detection["detected"])
         _, err = self._save("", "still nothing")
         self.assertIn("pick the month", err)
+
+    def test_standard_filename_ignores_local_name(self):
+        row, err = self._save("", "Período de 01-10-2026 a 31-10-2026", bank_name="novo banco",
+                              filename="EC233ACB-CE81-4577-9C7F-F4E3BBE25443.pdf")
+        self.assertIsNone(err)
+        self.assertEqual(row.original_filename, "Extracto_Integrado_Outubro_2026_NB.pdf")
+        row, _ = self._save("", "Período de 01-03-2026 a 31-03-2026", bank_name="Banco Qualquer")
+        self.assertEqual(row.original_filename, "Extracto_Integrado_Março_2026_Banco_Qualquer.pdf")
+
+    def test_same_name_gets_a_suffix(self):
+        a, _ = self._save("2026-05", "no period")
+        b, err = self._save("2026-05", "other content")
+        self.assertIsNone(err)
+        self.assertEqual(a.original_filename, "Extracto_Integrado_Maio_2026.pdf")
+        self.assertEqual(b.original_filename, "Extracto_Integrado_Maio_2026_2.pdf")
+
+    def test_same_bank_and_month_still_rejected(self):
+        self._save("2026-05", "a", bank_name="CA")
+        _, err = self._save("2026-05", "b", bank_name="ca")
+        self.assertIn("already have a statement", err)
 
 
 if __name__ == "__main__":

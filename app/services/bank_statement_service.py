@@ -33,6 +33,34 @@ def sanitize_original_filename(name: str) -> str:
     return base[:180]
 
 
+MONTHS_PT = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho",
+             "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"]
+
+
+def standard_filename(statement_month: str, bank_name: str | None) -> str:
+    """Name every uploaded statement gets, whatever it was called on disk:
+    ``Extracto_Integrado_<Mês>_<Ano>_<banco>.pdf`` (e.g. Extracto_Integrado_Novembro_2026_CA.pdf).
+    Known banks use their code (CA, NB…); "Other" banks their name; no bank -> left out."""
+    y, m = statement_month.split("-")
+    parts = ["Extracto_Integrado", MONTHS_PT[int(m) - 1], y]
+    kb = banks.resolve(bank_name)
+    if kb or bank_name:
+        parts.append(kb.code if kb else bank_name)
+    return sanitize_original_filename("_".join(parts) + ".pdf")
+
+
+def _unique_filename(db: Session, instance_id: int, name: str) -> str:
+    """``name``, or ``<name>_2.pdf``, ``_3``… if another statement in the workspace already has it."""
+    taken = {
+        r[0] for r in db.query(BankStatement.original_filename).filter(BankStatement.instance_id == instance_id)
+    }
+    stem, out, n = name[:-4], name, 1
+    while out in taken:
+        n += 1
+        out = f"{stem}_{n}.pdf"
+    return out
+
+
 _FORBIDDEN_NAME_CHARS = re.compile(r'[\x00-\x1f<>:"/\\|?*]')
 
 
@@ -93,15 +121,12 @@ def sha256_hex(content: bytes) -> str:
 
 
 def optional_text_excerpt(content: bytes, max_chars: int = 8000) -> str | None:
+    """Start of the PDF's text (whitespace collapsed), for detecting the period and the bank.
+    Same reader as the reports (pdftotext if installed, else pypdf), so both see the same text."""
     try:
-        from pypdf import PdfReader
-        from io import BytesIO
+        from .statement_reports.credito_agricola import pdf_text
 
-        reader = PdfReader(BytesIO(content))
-        if not reader.pages:
-            return None
-        text = reader.pages[0].extract_text() or ""
-        text = re.sub(r"\s+", " ", text).strip()
+        text = re.sub(r"\s+", " ", pdf_text(content)).strip()
         return text[:max_chars] if text else None
     except Exception as exc:  # noqa: BLE001
         log.debug("PDF text extract skipped: %s", exc)
@@ -115,6 +140,8 @@ _PERIOD_PATTERNS = [
     re.compile(r"per[ií]odo\s*(?:de|:)?\s*" + _DATE + r"\s*(?:a|até|-|–)\s*" + _DATE, re.I),
     re.compile(r"(?:statement\s+)?period\s*(?:from|:)?\s*" + _DATE + r"\s*(?:to|-|–|until)\s*" + _DATE, re.I),
     re.compile(r"\bfrom\s+" + _DATE + r"\s+to\s+" + _DATE, re.I),
+    # Novo Banco: "CONTA NB BOAS VINDAS-DO nº 0008 3940 9774 de 05.10.2026 a 05.11.2026"
+    re.compile(r"\bde\s+" + _DATE + r"\s+a\s+" + _DATE, re.I),
 ]
 
 
@@ -157,15 +184,12 @@ def find_duplicates(
     instance_id: int,
     *,
     sha256: str,
-    original_filename: str,
     statement_month: str,
     bank_name: str | None,
 ) -> str | None:
     q = db.query(BankStatement).filter(BankStatement.instance_id == instance_id)
     if q.filter(BankStatement.sha256 == sha256).first():
         return "A statement with the same file content is already uploaded."
-    if q.filter(BankStatement.original_filename == original_filename).first():
-        return "A file with the same original name is already uploaded for this workspace."
     bn = (bank_name or "").strip()
     if bn:
         dup = (
@@ -245,18 +269,19 @@ def save_statement(
         "corrected": bool(detected and typed and typed != sm),
     }
 
-    safe_name = sanitize_original_filename(original_filename)
     digest = sha256_hex(content)
     dup = find_duplicates(
         db,
         inst.id,
         sha256=digest,
-        original_filename=safe_name,
         statement_month=sm,
         bank_name=bank_name,
     )
     if dup:
         return None, dup
+
+    # The name on the uploader's computer is ignored: every statement gets the standard name.
+    safe_name = _unique_filename(db, inst.id, standard_filename(sm, bank_name))
 
     stored = f"{uuid.uuid4().hex}.pdf"
     rel = f"statements/{inst.id}/{stored}"

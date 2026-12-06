@@ -1,0 +1,36 @@
+# Run the test suite on every push and pull request.
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call: # reused by docker-publish.yml so an image is never published with failing tests
+
+permissions:
+  contents: read
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12" # same as the Docker image
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r requirements-dev.txt
+      - run: python -m pytest -q
+
+  css:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tailwind CSS is up to date with the templates
+        run: |
+          if git ls-files --error-unmatch app/static/css/tailwind.css >/dev/null 2>&1; then
+            make css-check
+          else
+            echo "app/static/css/tailwind.css isn't committed yet; pages use the Tailwind CDN fallback. Run 'make css' and commit it."
+          fi

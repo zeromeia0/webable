@@ -53,6 +53,17 @@ def _ensure_net_worth_schema(conn) -> None:
             net_worth REAL NOT NULL DEFAULT 0
         )"""
     )
+    cur.execute(
+        """CREATE TABLE IF NOT EXISTS balance_links (
+            key TEXT PRIMARY KEY,
+            bank TEXT NOT NULL,
+            statement_id INTEGER,
+            statement_month TEXT,
+            as_of TEXT,
+            amount REAL,
+            synced_at TEXT
+        )"""
+    )
     conn.commit()
 
 
@@ -136,6 +147,72 @@ def set_balances(finance_db: str, **values: float | None) -> dict:
     finally:
         conn.close()
     return get_balances(finance_db)
+
+
+# ---------------------------------------------------------------------------
+# Balances linked to a bank (see bank_balance_link.py)
+# ---------------------------------------------------------------------------
+
+
+def get_links(finance_db: str) -> dict[str, dict]:
+    """{balance key: {"bank", "statement_id", "statement_month", "as_of", "amount", "synced_at"}}"""
+    conn = instance_service._conn(finance_db)
+    try:
+        _ensure_net_worth_schema(conn)
+        rows = conn.execute(
+            "SELECT key, bank, statement_id, statement_month, as_of, amount, synced_at FROM balance_links"
+        ).fetchall()
+    finally:
+        conn.close()
+    return {
+        r[0]: {"bank": r[1], "statement_id": r[2], "statement_month": r[3], "as_of": r[4],
+               "amount": r[5], "synced_at": r[6]}
+        for r in rows if r[0] in BALANCE_KEYS
+    }
+
+
+def set_link(finance_db: str, key: str, bank: str | None, **info) -> None:
+    """Link ``key`` to ``bank`` (None = unlink). ``info``: statement_id, statement_month, as_of, amount."""
+    if key not in BALANCE_KEYS:
+        raise ValueError("Unknown balance.")
+    conn = instance_service._conn(finance_db)
+    try:
+        _ensure_net_worth_schema(conn)
+        if not bank:
+            conn.execute("DELETE FROM balance_links WHERE key = ?", (key,))
+        else:
+            conn.execute(
+                "INSERT INTO balance_links (key, bank, statement_id, statement_month, as_of, amount, synced_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET bank = excluded.bank, "
+                "statement_id = excluded.statement_id, statement_month = excluded.statement_month, "
+                "as_of = excluded.as_of, amount = excluded.amount, synced_at = excluded.synced_at",
+                (key, bank, info.get("statement_id"), info.get("statement_month"), info.get("as_of"),
+                 info.get("amount"), _now() if info else None),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def record_history_point(finance_db: str, day: date, **overrides: float) -> None:
+    """History row for a past ``day`` using today's totals with some balances replaced (e.g. the
+    emergency fund as it was on a statement's closing date)."""
+    conn = instance_service._conn(finance_db)
+    try:
+        _ensure_net_worth_schema(conn)
+        assets, liabilities = _totals_from_conn(conn)
+        for key, amount in overrides.items():
+            row = conn.execute("SELECT amount FROM account_balances WHERE key = ?", (key,)).fetchone()
+            assets = round(assets - float(row[0] if row else 0) + float(amount), 2)
+        conn.execute(
+            "INSERT INTO net_worth_history (day, assets, liabilities, net_worth) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT(day) DO UPDATE SET assets = excluded.assets, liabilities = excluded.liabilities, "
+            "net_worth = excluded.net_worth",
+            (day.isoformat(), assets, liabilities, round(assets - liabilities, 2)),
+        )
+        conn.commit()
+    finally:
+        conn.close()
 
 
 # ---------------------------------------------------------------------------
@@ -335,6 +412,7 @@ def summary(finance_db: str, *, with_history: bool = False) -> dict:
         },
         "emergency": emergency_fund_status(balances["emergency_fund"], monthly_exp),
         "categories": {"asset": list(ASSET_CATEGORIES), "liability": list(LIABILITY_CATEGORIES)},
+        "links": get_links(finance_db),
     }
     if with_history:
         out["history"] = history(finance_db)

@@ -1,0 +1,4 @@
+/* Source for app/static/css/tailwind.css — rebuild with `make css` after changing templates. */
+@tailwind base;
+@tailwind components;
+@tailwind utilities;

@@ -1,7 +1,7 @@
 import math
 import sqlite3
 from pathlib import Path
-from datetime import datetime
+from datetime import date, datetime
 from dateutil.relativedelta import relativedelta
 
 ONEOFF_CATEGORIES = (
@@ -162,6 +162,62 @@ def recurring_active_in_month(item: dict, month: str) -> bool:
     if end and str(end)[:7] < m:
         return False
     return True
+
+
+def _as_date(value) -> date | None:
+    try:
+        return date.fromisoformat(str(value)[:10]) if value else None
+    except ValueError:
+        return None
+
+
+def recurring_amount_in_month(item: dict, month: str) -> float:
+    """
+    What a recurring entry actually costs (or pays) in calendar month ``YYYY-MM`` — cash-flow view.
+
+    - monthly: its amount, every active month.
+    - yearly: the full amount once a year, in the month of ``next_due`` / ``start_date``; with no
+      anchor date we can't know the month, so it's spread evenly (amount / 12).
+    - weekly: amount x the number of times it falls in that month (4 or 5), counted from its
+      ``start_date`` / ``next_due`` weekday; with no anchor, the 52/12 average.
+    - daily: amount x the number of days it's active in that month.
+    Start/end dates are respected to the day for weekly and daily items.
+    """
+    from calendar import monthrange
+    from datetime import timedelta
+
+    if not recurring_active_in_month(item, month):
+        return 0.0
+    amount = float(item.get("amount") or 0)
+    rec = normalize_recurrence(item.get("recurrence"))
+    if rec == "monthly":
+        return amount
+    y, m = int(str(month)[:4]), int(str(month)[5:7])
+    first = date(y, m, 1)
+    last = date(y, m, monthrange(y, m)[1])
+    start = _as_date(item.get("start_date"))
+    end = _as_date(item.get("end_date"))
+    anchor = _as_date(item.get("next_due")) or start
+    if rec == "yearly":
+        if anchor is None:
+            return amount / 12.0
+        return amount if anchor.month == m else 0.0
+    lo = max(first, start) if start else first
+    hi = min(last, end) if end else last
+    if hi < lo:
+        return 0.0
+    if rec == "daily":
+        return amount * ((hi - lo).days + 1)
+    # weekly
+    if anchor is None:
+        return amount * 52.0 / 12.0
+    offset = (anchor.weekday() - lo.weekday()) % 7
+    d = lo + timedelta(days=offset)
+    count = 0
+    while d <= hi:
+        count += 1
+        d += timedelta(days=7)
+    return amount * count
 
 
 def _savings_active_clause(include_deleted: bool = False) -> str:
@@ -783,8 +839,8 @@ def _calc_iefp(logic_db: str, month: str):
 def month_summary(finance_db: str, logic_db: str, month: str, include_iefp: bool = False):
     items = list_finance_items(finance_db)
     iefp = _calc_iefp(logic_db, month) if include_iefp else 0.0
-    extras = sum(i["amount"] for i in items["incomes"] if recurring_active_in_month(i, month))
-    gastos = sum(i["amount"] for i in items["expenses"] if recurring_active_in_month(i, month))
+    extras = sum(recurring_amount_in_month(i, month) for i in items["incomes"])
+    gastos = sum(recurring_amount_in_month(e, month) for e in items["expenses"])
     oneoff_inc, oneoff_exp = oneoff_month_totals(finance_db, month)
     oneoff_net = round(oneoff_inc - oneoff_exp, 2)
     unicas = oneoff_net

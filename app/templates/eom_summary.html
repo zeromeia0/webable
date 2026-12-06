@@ -1,17 +1,9 @@
-<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>EOM Summary — Webable</title>
-  <script src="https://cdn.tailwindcss.com"></script>
+{% extends "layouts/app.html" %}
+{% block title %}EOM Summary — Webable{% endblock %}
+{% block head %}
   <script src="/static/js/webable-currency.js"></script>
-</head>
-<body class="bg-slate-950 text-slate-100 min-h-screen">
-  <div class="flex flex-col md:flex-row min-h-screen">
-    {% include "partials/app_sidebar.html" %}
-    <div class="flex-1 min-w-0 flex flex-col">
-    {% include "partials/app_topbar.html" %}
+{% endblock %}
+{% block main %}
   <main class="flex-1 max-w-5xl w-full mx-auto p-6 md:p-8 space-y-8 pb-24">
     <header class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
       <div>
@@ -175,8 +167,4 @@
     </div>
     {% endif %}
   </main>
-    </div>
-  </div>
-  {% include "partials/global_fab_stack.html" %}
-</body>
-</html>
+{% endblock %}

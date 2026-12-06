@@ -1,0 +1,20 @@
+{#- Every page extends this, directly or through layouts/app.html (pages with the sidebar). -#}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{% block title %}Webable{% endblock %}</title>
+  {% if tailwind_local() %}
+  <link rel="stylesheet" href="/static/css/tailwind.css" />
+  {% else %}
+  {#- Fallback until `make css` has been run. -#}
+  <script src="https://cdn.tailwindcss.com"></script>
+  {% endif %}
+  <script src="/static/js/webable-page-data.js"></script>
+  {% block head %}{% endblock %}
+</head>
+<body class="{% block body_class %}bg-slate-950 text-slate-100 min-h-screen{% endblock %}">
+{% block body %}{% endblock %}
+</body>
+</html>

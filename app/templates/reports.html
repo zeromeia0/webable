@@ -1,20 +1,12 @@
-<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Reports — {{ instance.name }} — Webable</title>
-  <script src="https://cdn.tailwindcss.com"></script>
+{% extends "layouts/app.html" %}
+{% block title %}Reports — {{ instance.name }} — Webable{% endblock %}
+{% block head %}
   <script src="/static/js/webable-currency.js"></script>
   <script src="/static/js/webable-charts.js"></script>
   <script src="/static/js/webable-reports.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-</head>
-<body class="bg-slate-950 text-slate-100 min-h-screen">
-  <div class="flex flex-col md:flex-row min-h-screen">
-    {% include "partials/app_sidebar.html" %}
-    <div class="flex-1 min-w-0 flex flex-col">
-    {% include "partials/app_topbar.html" %}
+  <script src="/static/vendor/chart-4.4.1.umd.min.js"></script>
+{% endblock %}
+{% block main %}
   <main class="flex-1 max-w-7xl w-full mx-auto p-6 md:p-8 space-y-8">
     <header class="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4">
       <div>
@@ -32,9 +24,19 @@
       {% endif %}
     </header>
 
-    <section class="rounded-2xl border border-slate-800 bg-slate-900/80 p-4 md:p-5" id="bankStatementsSection">
-      <h2 class="text-sm font-semibold text-slate-300 uppercase tracking-wide mb-2">Bank statements</h2>
-      <p class="text-xs text-slate-500 mb-4">Upload monthly PDF statements (max 10&nbsp;MB). <strong class="text-slate-400">Report</strong> turns a statement into a PDF spending report and saves it in Other documents — for now only for {{ report_bank_names|join(', ') }} statements. The month is read from the period printed in the PDF — banks often name the file after the month it was issued, which is the month <em>after</em> the one it covers. Duplicates by file hash, filename, or same bank+month are rejected.</p>
+    <section class="rounded-2xl border border-slate-800 bg-slate-900/80 p-4 md:p-5" id="bankStatementsSection" data-dl-scope>
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+        <h2 class="text-sm font-semibold text-slate-300 uppercase tracking-wide">Bank statements</h2>
+        {% if bank_statements %}<details class="dl-all relative inline-block text-left" data-folder="Bank statements">
+                <summary class="list-none cursor-pointer text-emerald-400 hover:text-emerald-300 text-xs font-medium select-none">Download all ▾</summary>
+                <div class="absolute right-0 z-30 mt-1 w-52 rounded-lg border border-slate-700 bg-slate-900 shadow-xl p-1 text-xs">
+                  <a href="/instances/{{ instance.id }}/bank-statements/download" download class="block px-3 py-2 rounded hover:bg-slate-800 text-slate-200">As a ZIP file</a>
+                  <button type="button" class="dl-folder block w-full text-left px-3 py-2 rounded hover:bg-slate-800 text-slate-200">Into a folder…</button>
+                </div>
+              </details>{% endif %}
+      </div>
+      <p class="dl-msg hidden text-xs mb-2"></p>
+      <p class="text-xs text-slate-500 mb-4">Upload monthly PDF statements (max 10&nbsp;MB). <strong class="text-slate-400">Report</strong> turns a statement into a PDF spending report and saves it in Other documents — for now only for {{ report_bank_names|join(', ') }} statements. The month is read from the period printed in the PDF — banks often name the file after the month it was issued, which is the month <em>after</em> the one it covers. Each statement is saved as <code>Extracto_Integrado_&lt;Mês&gt;_&lt;Ano&gt;_&lt;bank&gt;.pdf</code> (e.g. <code>Extracto_Integrado_Novembro_2026_CA.pdf</code>), whatever the file was called; use Edit to rename it. Duplicates by file hash or same bank+month are rejected.</p>
       <form id="stmtUploadForm" class="flex flex-wrap gap-3 items-end mb-6">
         <label class="text-xs text-slate-400">Month covered <span class="text-slate-500">(optional — read from the PDF)</span><br/><input type="month" name="statement_month" class="mt-1 rounded-lg bg-slate-800 border border-slate-600 px-2 py-1.5 text-sm" /></label>
         <div class="text-xs text-slate-400 relative" id="bankPicker">
@@ -47,13 +49,13 @@
         <button type="submit" id="stmtUploadBtn" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-sm font-medium">Upload</button>
         <span id="stmtUploadMsg" class="text-xs text-amber-300/90 max-w-xs"></span>
       </form>
-      {% if bank_statements|length > 1 %}<div class="flex justify-end mb-2"><label class="text-xs text-slate-500 flex items-center gap-2">Sort<select class="doc-sort rounded-lg bg-slate-800 border border-slate-600 px-2 py-1 text-xs text-slate-200" data-sort-key="stmts"><option value="month-desc">Month (newest first)</option><option value="month-asc">Month (oldest first)</option><option value="name-asc">Name (A→Z)</option><option value="name-desc">Name (Z→A)</option><option value="uploaded-desc">Uploaded (newest first)</option><option value="uploaded-asc">Uploaded (oldest first)</option></select></label></div>{% endif %}
+      {% if bank_statements|length > 1 %}<div class="flex justify-end gap-4 mb-2"><label class="bank-filter-wrap hidden text-xs text-slate-500 flex items-center gap-2">Bank<select class="bank-filter rounded-lg bg-slate-800 border border-slate-600 px-2 py-1 text-xs text-slate-200" data-filter-key="stmts"><option value="">All banks</option></select></label><label class="text-xs text-slate-500 flex items-center gap-2">Sort<select class="doc-sort rounded-lg bg-slate-800 border border-slate-600 px-2 py-1 text-xs text-slate-200" data-sort-key="stmts"><option value="month-desc">Month (newest first)</option><option value="month-asc">Month (oldest first)</option><option value="name-asc">Name (A→Z)</option><option value="name-desc">Name (Z→A)</option><option value="uploaded-desc">Uploaded (newest first)</option><option value="uploaded-asc">Uploaded (oldest first)</option></select></label></div>{% endif %}
       <div class="overflow-x-auto">
         <table class="w-full text-sm text-left">
           <thead><tr class="text-slate-400 border-b border-slate-800"><th class="py-2">Covers</th><th>Bank</th><th>File</th><th>Uploaded (UTC)</th><th>Size</th><th class="text-right">Actions</th></tr></thead>
           <tbody id="stmtTableBody" data-sort-body="stmts">
             {% for s in bank_statements %}
-            <tr class="border-b border-slate-800/80" data-stmt-id="{{ s.id }}" data-month="{{ s.statement_month or '' }}" data-uploaded="{{ s.created_at.isoformat() if s.created_at else '' }}">
+            <tr class="border-b border-slate-800/80" data-stmt-id="{{ s.id }}" data-bank="{{ bank_labels.get(s.id) or s.bank_name or '' }}" data-month="{{ s.statement_month or '' }}" data-uploaded="{{ s.created_at.isoformat() if s.created_at else '' }}">
               <td class="py-2 font-mono">{{ s.statement_month }}</td>
               <td>{{ bank_labels.get(s.id) or s.bank_name or '—' }}</td>
               <td class="max-w-[14rem] truncate rename-cell" title="{{ s.original_filename }}">{{ s.original_filename }}</td>
@@ -62,7 +64,7 @@
               <td class="text-right space-x-2 whitespace-nowrap">
                 <a href="/instances/{{ instance.id }}/bank-statements/{{ s.id }}/file" target="_blank" rel="noopener" class="text-indigo-400 hover:text-indigo-300 text-xs font-medium">View</a>
                 <a href="/instances/{{ instance.id }}/bank-statements/{{ s.id }}/file?download=1" download="{{ s.original_filename }}" class="text-emerald-400 hover:text-emerald-300 text-xs font-medium">Download</a>
-                <button type="button" class="text-sky-300 hover:text-sky-200 text-xs font-medium stmt-report" data-id="{{ s.id }}" title="Create a spending report (PDF) from this statement">Report</button>
+                <button type="button" class="text-sky-300 hover:text-sky-200 text-xs font-medium stmt-report" data-id="{{ s.id }}" data-default-cat="{{ report_defaults.get(s.id) or '' }}" title="Create a report (PDF) from this statement and choose the category to save it in">Report</button>
                 <button type="button" class="text-amber-300 hover:text-amber-200 text-xs rename-btn" data-url="/instances/{{ instance.id }}/bank-statements/{{ s.id }}" data-field="filename">Edit</button>
                 <button type="button" class="text-rose-400 hover:text-rose-300 text-xs stmt-del" data-id="{{ s.id }}">Delete</button>
               </td>
@@ -87,17 +89,36 @@
       {% if not doc_categories %}
       <p class="text-sm text-slate-500 py-4">No categories yet. Create one above, then upload PDFs into it.</p>
       {% endif %}
-      <div class="space-y-5 mt-4">
+      {% if doc_categories|length > 1 %}<p class="text-[11px] text-slate-500 mt-3">Click a category's name to show or hide it · drag ⠿ or use ↑ ↓ to change the order.</p>{% endif %}
+      <div class="space-y-5 mt-4" id="docCatList">
         {% for entry in doc_categories %}
         {% set c = entry.category %}
-        <div class="rounded-xl border border-slate-800 bg-slate-950/40 p-4" data-doc-cat="{{ c.id }}">
-          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
-            <h3 class="text-sm font-semibold text-slate-200 rename-cell" title="{{ c.name }}">{{ c.name }}</h3>
+        <div class="doc-cat-card rounded-xl border border-slate-800 bg-slate-950/40 p-4 transition-opacity" data-doc-cat="{{ c.id }}" data-collapsed="{{ '1' if c.collapsed else '0' }}" data-dl-scope>
+          <div class="flex flex-wrap items-center justify-between gap-2 {% if not c.collapsed %}mb-3{% endif %} doc-cat-head">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="doc-cat-drag cursor-grab select-none text-slate-500 hover:text-slate-300 px-1" draggable="true" title="Drag to reorder">⠿</span>
+              <div class="doc-cat-toggle flex items-center gap-2 min-w-0 text-left cursor-pointer" role="button" tabindex="0" aria-expanded="{{ 'false' if c.collapsed else 'true' }}" title="Click to show / hide">
+                <span class="doc-cat-chevron text-slate-400 text-xs w-3 inline-block transition-transform {% if not c.collapsed %}rotate-90{% endif %}">&#9656;</span>
+                <h3 class="text-sm font-semibold text-slate-200 rename-cell truncate" title="{{ c.name }}">{{ c.name }}</h3>
+                <span class="text-[11px] text-slate-500 whitespace-nowrap">{{ entry.documents|length }} file{{ '' if entry.documents|length == 1 else 's' }}</span>
+              </div>
+            </div>
             <div class="space-x-3 whitespace-nowrap">
+              <button type="button" class="doc-cat-move text-slate-400 hover:text-slate-200 text-xs" data-dir="-1" title="Move up">↑</button>
+              <button type="button" class="doc-cat-move text-slate-400 hover:text-slate-200 text-xs" data-dir="1" title="Move down">↓</button>
+              {% if entry.documents %}<details class="dl-all relative inline-block text-left" data-folder="{{ c.name }}">
+                <summary class="list-none cursor-pointer text-emerald-400 hover:text-emerald-300 text-xs font-medium select-none">Download all ▾</summary>
+                <div class="absolute right-0 z-30 mt-1 w-52 rounded-lg border border-slate-700 bg-slate-900 shadow-xl p-1 text-xs">
+                  <a href="/instances/{{ instance.id }}/document-categories/{{ c.id }}/download" download class="block px-3 py-2 rounded hover:bg-slate-800 text-slate-200">As a ZIP file</a>
+                  <button type="button" class="dl-folder block w-full text-left px-3 py-2 rounded hover:bg-slate-800 text-slate-200">Into a folder…</button>
+                </div>
+              </details>{% endif %}
               <button type="button" class="text-amber-300 hover:text-amber-200 text-xs rename-btn" data-url="/instances/{{ instance.id }}/document-categories/{{ c.id }}" data-field="name">Rename</button>
               <button type="button" class="text-rose-400 hover:text-rose-300 text-xs doc-cat-del" data-id="{{ c.id }}" data-name="{{ c.name }}" data-count="{{ entry.documents|length }}">Delete category</button>
             </div>
           </div>
+          <div class="doc-cat-body {% if c.collapsed %}hidden{% endif %}">
+          <p class="dl-msg hidden text-xs mb-2"></p>
           <form class="doc-upload-form flex flex-wrap gap-3 items-end mb-4" data-cat="{{ c.id }}">
             <label class="text-xs text-slate-400">Month <span class="text-slate-500">(optional)</span><br/><input type="month" name="doc_month" class="mt-1 rounded-lg bg-slate-800 border border-slate-600 px-2 py-1.5 text-sm" /></label>
             <label class="text-xs text-slate-400">Source (optional)<br/><input name="source" class="mt-1 rounded-lg bg-slate-800 border border-slate-600 px-2 py-1.5 text-sm w-44" placeholder="e.g. Finanças" /></label>
@@ -107,12 +128,12 @@
           </form>
           <div class="overflow-x-auto">
             {% if entry.documents %}
-            {% if entry.documents|length > 1 %}<div class="flex justify-end mb-2"><label class="text-xs text-slate-500 flex items-center gap-2">Sort<select class="doc-sort rounded-lg bg-slate-800 border border-slate-600 px-2 py-1 text-xs text-slate-200" data-sort-key="cat-{{ c.id }}"><option value="month-desc">Month (newest first)</option><option value="month-asc">Month (oldest first)</option><option value="name-asc">Name (A→Z)</option><option value="name-desc">Name (Z→A)</option><option value="uploaded-desc">Uploaded (newest first)</option><option value="uploaded-asc">Uploaded (oldest first)</option></select></label></div>{% endif %}
+            {% if entry.documents|length > 1 %}<div class="flex justify-end gap-4 mb-2"><label class="bank-filter-wrap hidden text-xs text-slate-500 flex items-center gap-2">Bank<select class="bank-filter rounded-lg bg-slate-800 border border-slate-600 px-2 py-1 text-xs text-slate-200" data-filter-key="cat-{{ c.id }}"><option value="">All banks</option></select></label><label class="text-xs text-slate-500 flex items-center gap-2">Sort<select class="doc-sort rounded-lg bg-slate-800 border border-slate-600 px-2 py-1 text-xs text-slate-200" data-sort-key="cat-{{ c.id }}"><option value="month-desc">Month (newest first)</option><option value="month-asc">Month (oldest first)</option><option value="name-asc">Name (A→Z)</option><option value="name-desc">Name (Z→A)</option><option value="uploaded-desc">Uploaded (newest first)</option><option value="uploaded-asc">Uploaded (oldest first)</option></select></label></div>{% endif %}
             <table class="w-full text-sm text-left">
               <thead><tr class="text-slate-400 border-b border-slate-800"><th class="py-2">Month</th><th>Source</th><th>File</th><th>Uploaded (UTC)</th><th>Size</th><th class="text-right">Actions</th></tr></thead>
               <tbody data-sort-body="cat-{{ c.id }}">
                 {% for d in entry.documents %}
-                <tr class="border-b border-slate-800/80" data-doc-id="{{ d.id }}" data-month="{{ d.doc_month or '' }}" data-uploaded="{{ d.created_at.isoformat() if d.created_at else '' }}">
+                <tr class="border-b border-slate-800/80" data-doc-id="{{ d.id }}" data-bank="{{ doc_banks.get(d.id, '') }}" data-month="{{ d.doc_month or '' }}" data-uploaded="{{ d.created_at.isoformat() if d.created_at else '' }}">
                   <td class="py-2 font-mono">{{ d.doc_month or '—' }}</td>
                   <td>{{ d.source or '—' }}</td>
                   <td class="max-w-[14rem] truncate rename-cell" title="{{ d.original_filename }}">{{ d.original_filename }}</td>
@@ -121,7 +142,7 @@
                   <td class="text-right space-x-2 whitespace-nowrap">
                     <a href="/instances/{{ instance.id }}/documents/{{ d.id }}/file" target="_blank" rel="noopener" class="text-indigo-400 hover:text-indigo-300 text-xs font-medium">View</a>
                     <a href="/instances/{{ instance.id }}/documents/{{ d.id }}/file?download=1" download="{{ d.original_filename }}" class="text-emerald-400 hover:text-emerald-300 text-xs font-medium">Download</a>
-                    <button type="button" class="text-amber-300 hover:text-amber-200 text-xs rename-btn" data-url="/instances/{{ instance.id }}/documents/{{ d.id }}" data-field="filename">Edit</button>
+                    <button type="button" class="text-amber-300 hover:text-amber-200 text-xs rename-btn" data-url="/instances/{{ instance.id }}/documents/{{ d.id }}" data-field="filename" data-cat="{{ c.id }}">Edit</button>
                     <button type="button" class="text-rose-400 hover:text-rose-300 text-xs doc-del" data-id="{{ d.id }}">Delete</button>
                   </td>
                 </tr>
@@ -131,6 +152,7 @@
             {% else %}
             <p class="text-sm text-slate-500 py-2">No files in {{ c.name }} yet.</p>
             {% endif %}
+          </div>
           </div>
         </div>
         {% endfor %}
@@ -226,827 +248,76 @@
         <div class="relative h-64"><canvas id="chartIncExp"></canvas></div>
       </section>
     </div>
+
+    {% if revolut_overview %}
+    {% set ro = revolut_overview %}
+    {% macro _eur(v) %}{{ '{:,.2f}'.format(v or 0).replace(',', ' ').replace('.', ',') }} €{% endmacro %}
+    <section class="rounded-2xl border border-sky-900/60 bg-gradient-to-br from-sky-950/40 via-slate-900/80 to-slate-900/80 p-4 md:p-5" id="revolutSection">
+      <div class="flex flex-wrap items-start justify-between gap-3 mb-1">
+        <div>
+          <h2 class="text-sm font-semibold text-sky-200 uppercase tracking-wide">Revolut — quanto colocaste, tiraste e tens lá</h2>
+          <p class="text-xs text-slate-400 mt-1 max-w-3xl">Contas feitas a partir dos teus extratos Revolut. O dinheiro passa primeiro pela conta corrente antes de ir para a poupança (e volta por ela para pagar), por isso esses movimentos entre a conta corrente e as poupanças <strong class="text-slate-300">não contam</strong> — só conta o que entra de fora (carregamentos com cartão, transferências recebidas) e o que sai para fora (pagamentos, investimentos).</p>
+        </div>
+        <div class="text-right">
+          <p class="text-[11px] uppercase tracking-wide text-slate-500">Tens lá ({{ ro.totals.as_of[8:10] }}/{{ ro.totals.as_of[5:7] }}/{{ ro.totals.as_of[:4] }})</p>
+          <p class="text-2xl font-bold tabular-nums text-sky-100">{{ _eur(ro.totals.closing) }}</p>
+          {% if nw_links.get('emergency_fund') %}
+          <p class="text-[11px] text-emerald-300 mt-1">🔗 Net worth ligado a este saldo · <a href="/instances/{{ instance.id }}/net-worth" class="underline underline-offset-2">ver</a></p>
+          {% else %}
+          <button type="button" id="revLinkBtn" class="mt-1 text-[11px] text-sky-300 hover:text-sky-200 underline underline-offset-2">Usar este saldo como fundo de emergência / net worth</button>
+          <p id="revLinkMsg" class="text-[11px] mt-1"></p>
+          {% endif %}
+        </div>
+      </div>
+      <dl class="grid grid-cols-2 lg:grid-cols-4 gap-3 my-4 text-sm">
+        <div class="rounded-xl bg-slate-900/70 border border-slate-800 p-3"><dt class="text-[11px] uppercase tracking-wide text-slate-500">Colocaste</dt><dd class="mt-1 text-lg font-semibold tabular-nums text-emerald-300">{{ _eur(ro.totals.put_in) }}</dd></div>
+        <div class="rounded-xl bg-slate-900/70 border border-slate-800 p-3"><dt class="text-[11px] uppercase tracking-wide text-slate-500">Tiraste</dt><dd class="mt-1 text-lg font-semibold tabular-nums text-rose-300">{{ _eur(ro.totals.taken_out) }}</dd>{% if ro.totals.invested %}<p class="text-[11px] text-slate-500">dos quais {{ _eur(ro.totals.invested) }} investidos</p>{% endif %}</div>
+        <div class="rounded-xl bg-slate-900/70 border border-slate-800 p-3"><dt class="text-[11px] uppercase tracking-wide text-slate-500">Juros</dt><dd class="mt-1 text-lg font-semibold tabular-nums text-sky-300">{{ _eur(ro.totals.interest) }}</dd></div>
+        <div class="rounded-xl bg-slate-900/70 border border-slate-800 p-3"><dt class="text-[11px] uppercase tracking-wide text-slate-500">Saldo: início → agora</dt><dd class="mt-1 text-lg font-semibold tabular-nums">{{ _eur(ro.totals.opening) }} → {{ _eur(ro.totals.closing) }}</dd></div>
+      </dl>
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm text-left tabular-nums">
+          <thead><tr class="text-slate-400 border-b border-slate-800"><th class="py-2">Mês</th><th class="text-right">Início</th><th class="text-right">+ Colocaste</th><th class="text-right">− Tiraste</th><th class="text-right">+ Juros</th><th class="text-right">= Fim do mês</th></tr></thead>
+          <tbody>
+            {% for m in ro.months %}
+            <tr class="border-b border-slate-800/80">
+              <td class="py-2 font-mono">{{ m.month }}{% if m.warnings %} <span class="text-amber-300" title="{{ m.warnings|join(' | ') }}">⚠</span>{% endif %}</td>
+              <td class="text-right text-slate-400">{{ _eur(m.opening) }}</td>
+              <td class="text-right text-emerald-300">{{ _eur(m.put_in) }}</td>
+              <td class="text-right text-rose-300" {% if m.by_kind.invest %}title="pagamentos {{ _eur(m.by_kind.payment) }} + investido {{ _eur(m.by_kind.invest) }}"{% endif %}>{{ _eur(m.taken_out) }}</td>
+              <td class="text-right text-sky-300">{{ _eur(m.interest) }}</td>
+              <td class="text-right font-semibold">{{ _eur(m.closing) }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+          <tfoot><tr class="text-slate-200 font-semibold"><td class="py-2">Total</td><td class="text-right text-slate-400">{{ _eur(ro.totals.opening) }}</td><td class="text-right text-emerald-300">{{ _eur(ro.totals.put_in) }}</td><td class="text-right text-rose-300">{{ _eur(ro.totals.taken_out) }}</td><td class="text-right text-sky-300">{{ _eur(ro.totals.interest) }}</td><td class="text-right">{{ _eur(ro.totals.closing) }}</td></tr></tfoot>
+        </table>
+      </div>
+      <p class="text-[11px] text-slate-500 mt-2">Use <strong class="text-slate-400">Report</strong> num extrato Revolut para o PDF do mês com cada movimento.</p>
+    </section>
+    {% endif %}
   </main>
+{% endblock %}
+{% block after_shell %}
+  <div id="reportCatModal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true" aria-labelledby="reportCatTitle">
+    <div class="w-full max-w-md rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl p-5">
+      <h3 id="reportCatTitle" class="text-base font-semibold text-slate-100">Save the report in…</h3>
+      <p class="text-xs text-slate-400 mt-1 mb-3">Pick the document category for this report. You can move it later with <strong>Edit</strong>.</p>
+      <div id="reportCatList" class="space-y-1 max-h-64 overflow-y-auto"></div>
+      <label class="flex items-center gap-2 mt-2 text-sm text-slate-200">
+        <input type="radio" name="reportCat" value="__new__" class="accent-sky-500" />
+        <span>New category:</span>
+        <input id="reportCatNew" maxlength="80" placeholder="e.g. Revolut" class="flex-1 rounded-lg bg-slate-800 border border-slate-600 px-2 py-1 text-sm" />
+      </label>
+      <p id="reportCatErr" class="text-xs text-rose-300 mt-2 min-h-[1rem]"></p>
+      <div class="flex justify-end gap-2 mt-3">
+        <button type="button" id="reportCatCancel" class="px-3 py-1.5 rounded-lg text-sm text-slate-300 hover:bg-slate-800">Cancel</button>
+        <button type="button" id="reportCatOk" class="px-4 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-sm font-medium text-white disabled:opacity-50">Create report</button>
+      </div>
     </div>
   </div>
-  <script>
-    const INSTANCE_ID = {{ instance.id }};
-    const BOOT = {{ report_bootstrap | tojson }};
-    const base = window.WebableCharts.darkChartOptions();
-    const DAY = 86400000;
-    let charts = {};
-    let deb;
-    let activePreset = 'last_6_months';
-    let currentReportParams = { preset: 'last_6_months', start: null, end: null };
-    let lastReportData = null;
-    let reportLoading = false;
-    let reportLoadToken = 0;
-    // Slider span; widened when a preset or typed date falls outside it.
-    let span = { min: null, max: null };
-
-    function parseISODate(s) {
-      if (!s) return null;
-      const d = new Date(String(s).slice(0, 10) + 'T12:00:00');
-      return isNaN(d) ? null : d;
-    }
-
-    function dateToISO(d) {
-      const y = d.getFullYear();
-      const m = String(d.getMonth() + 1).padStart(2, '0');
-      const day = String(d.getDate()).padStart(2, '0');
-      return y + '-' + m + '-' + day;
-    }
-
-    function initSpan() {
-      const today = parseISODate(dateToISO(new Date()));
-      span.min = parseISODate(BOOT.date_bounds && BOOT.date_bounds.min) || new Date(today.getTime() - 365 * DAY);
-      span.max = parseISODate(BOOT.date_bounds && BOOT.date_bounds.max) || today;
-      if (span.max < today) span.max = today;
-      if (span.max.getTime() - span.min.getTime() < DAY) span.min = new Date(span.max.getTime() - 365 * DAY);
-    }
-
-    function widenSpan(startIso, endIso) {
-      const s = parseISODate(startIso);
-      const e = parseISODate(endIso);
-      if (s && s < span.min) span.min = s;
-      if (e && e > span.max) span.max = e;
-    }
-
-    function ordToDate(o) {
-      // span dates sit at local noon, so rounding to whole days never crosses midnight.
-      const days = Math.round(((o / 1000) * (span.max.getTime() - span.min.getTime())) / DAY);
-      return new Date(span.min.getTime() + days * DAY);
-    }
-
-    function dateIsoToOrd(iso) {
-      const d = parseISODate(iso);
-      const width = span.max.getTime() - span.min.getTime();
-      if (!d || width <= 0) return 0;
-      return Math.round(Math.max(0, Math.min(1000, ((d.getTime() - span.min.getTime()) / width) * 1000)));
-    }
-
-    function fmtEUR(n) {
-      if (window.WebableCurrency && window.WebableCurrency.format) return window.WebableCurrency.format(n);
-      return window.WebableCharts.fmtEUR(n);
-    }
-
-    function moneyTick(v) {
-      return fmtEUR(v);
-    }
-
-    function esc(s) {
-      return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
-        return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
-      });
-    }
-
-    function fetchReport(params) {
-      const q = new URLSearchParams(params);
-      return fetch('/instances/' + INSTANCE_ID + '/reports/data?' + q.toString(), { credentials: 'same-origin' }).then(function (r) {
-        if (r.status === 401) throw new Error('Your session expired — please log in again.');
-        if (!r.ok) throw new Error('Report request failed (' + r.status + ')');
-        return r.json();
-      });
-    }
-
-    function setReportLoading(on) {
-      reportLoading = on;
-      var btn = document.getElementById('exportReportsPdf');
-      if (btn) btn.disabled = on;
-      var ind = document.getElementById('reportLoading');
-      if (ind) ind.classList.toggle('hidden', !on);
-    }
-
-    function showReportError(msg) {
-      var el = document.getElementById('reportLoadErr');
-      if (!el) return;
-      el.textContent = msg || '';
-      el.classList.toggle('hidden', !msg);
-    }
-
-    // Draw thumbs, fill and labels for the given ISO dates (no data fetch).
-    function paintRange(startIso, endIso, opts) {
-      opts = opts || {};
-      const lo = document.getElementById('rangeLo');
-      const hi = document.getElementById('rangeHi');
-      if (!opts.fromSlider) {
-        lo.value = String(dateIsoToOrd(startIso));
-        hi.value = String(dateIsoToOrd(endIso));
-      }
-      const a = Math.min(+lo.value, +hi.value);
-      const b = Math.max(+lo.value, +hi.value);
-      const fill = document.getElementById('rangeFill');
-      fill.style.left = (a / 10) + '%';
-      fill.style.width = ((b - a) / 10) + '%';
-      document.getElementById('boundLo').textContent = dateToISO(span.min);
-      document.getElementById('boundHi').textContent = dateToISO(span.max);
-      document.getElementById('rangeLabel').textContent = (startIso || '—') + ' → ' + (endIso || '—');
-      const ds = document.getElementById('dateStart');
-      const de = document.getElementById('dateEnd');
-      if (document.activeElement !== ds) ds.value = startIso || '';
-      if (document.activeElement !== de) de.value = endIso || '';
-    }
-
-    function markPreset(preset) {
-      document.querySelectorAll('.preset').forEach(function (b) {
-        const on = b.getAttribute('data-preset') === preset;
-        b.classList.toggle('ring-2', on);
-        b.classList.toggle('ring-indigo-400', on);
-        b.classList.toggle('bg-indigo-600/30', on);
-      });
-    }
-
-    function render(data) {
-      lastReportData = data;
-      const t = data.totals || {};
-      const net = Number(t.net || 0);
-      document.getElementById('totalsBox').innerHTML =
-        '<div class="text-slate-400">Total income</div><div class="font-semibold text-emerald-300">' + fmtEUR(t.total_income != null ? t.total_income : (t.oneoff_income || 0)) + '</div>' +
-        '<div class="text-slate-400">Total expenses</div><div class="font-semibold text-rose-300">' + fmtEUR(t.total_expenses != null ? t.total_expenses : (t.oneoff_expenses || 0)) + '</div>' +
-        '<div class="text-slate-400">Net</div><div class="font-semibold ' + (net < 0 ? 'text-rose-300' : 'text-emerald-300') + '">' + fmtEUR(net) + '</div>' +
-        '<div class="text-slate-400">One-off</div><div class="text-xs">' + fmtEUR(t.oneoff_expenses || 0) + ' exp · ' + fmtEUR(t.oneoff_income || 0) + ' inc</div>' +
-        '<div class="text-slate-400">Recurring in range</div><div class="text-xs">' + fmtEUR(t.recurring_expenses_in_range || 0) + ' exp · ' + fmtEUR(t.recurring_income_in_range || 0) + ' inc</div>' +
-        '<div class="text-slate-400">Txn counts</div><div>' + (t.transaction_count_expenses || 0) + ' exp · ' + (t.transaction_count_income || 0) + ' inc · ' + (t.months_in_range || 0) + ' mo</div>';
-
-      function fillTable(id, rows) {
-        const tb = document.querySelector('#' + id + ' tbody');
-        tb.innerHTML = '';
-        (rows || []).forEach(function (r) {
-          const tr = document.createElement('tr');
-          tr.className = 'border-b border-slate-800/80';
-          tr.innerHTML = '<td class="py-2 pr-2">' + esc(r.key) + '</td><td>' + fmtEUR(r.total) + '</td><td>' + r.pct_of_total + '%</td><td>' + r.count + '</td><td>' + fmtEUR(r.average) + '</td>';
-          tb.appendChild(tr);
-        });
-        if (!(rows || []).length) {
-          tb.innerHTML = '<tr><td colspan="5" class="py-3 text-slate-500">No spending in this range.</td></tr>';
-        }
-      }
-      fillTable('catTable', data.top_categories);
-      fillTable('merchTable', data.top_merchants);
-
-      const monthly = data.monthly || [];
-      const months = monthly.map(function (m) { return m.month; });
-      const spend = monthly.map(function (m) { return m.oneoff_expenses; });
-      const recSpend = monthly.map(function (m) { return m.recurring_expenses || 0; });
-      const totExp = monthly.map(function (m) { return m.total_expenses; });
-      const totInc = monthly.map(function (m) { return m.total_income; });
-
-      function ensureChart(id, cfg) {
-        const el = document.getElementById(id);
-        if (!el) return;
-        if (charts[id]) charts[id].destroy();
-        charts[id] = new Chart(el, cfg);
-      }
-      function dropChart(id) {
-        if (charts[id]) { charts[id].destroy(); charts[id] = null; }
-      }
-
-      const catTotals = (data.charts && data.charts.category_totals) ? data.charts.category_totals : {};
-      const labels = Object.keys(catTotals);
-      const vals = labels.map(function (k) { return catTotals[k]; });
-      const catEmpty = document.getElementById('chartCatEmpty');
-      if (labels.length) {
-        catEmpty.classList.add('hidden');
-        const catSum = vals.reduce(function (s, v) { return s + Number(v || 0); }, 0) || 1;
-        // Doughnuts have no x/y axes, so build options without base.scales.
-        ensureChart('chartCat', {
-          type: 'doughnut',
-          data: {
-            labels: labels,
-            datasets: [{ data: vals, borderColor: '#0f172a', borderWidth: 2, backgroundColor: ['#6366f1','#8b5cf6','#ec4899','#f97316','#eab308','#22c55e','#14b8a6','#64748b'] }]
-          },
-          options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            plugins: {
-              legend: { position: 'right', labels: { color: '#cbd5e1', boxWidth: 12, padding: 10 } },
-              tooltip: Object.assign({}, base.plugins.tooltip, {
-                callbacks: {
-                  label: function (ctx) {
-                    const raw = Number(ctx.parsed) || 0;
-                    return [ctx.label + ': ' + fmtEUR(raw), 'Share: ' + window.WebableCharts.fmtPct(raw / catSum * 100, 1)];
-                  }
-                }
-              })
-            }
-          }
-        });
-      } else {
-        dropChart('chartCat');
-        catEmpty.classList.remove('hidden');
-      }
-
-      const topLabels = (data.charts && data.charts.top_category_labels) ? data.charts.top_category_labels : [];
-      const topVals = (data.charts && data.charts.top_category_values) ? data.charts.top_category_values : [];
-      const topRows = data.top_categories || [];
-      ensureChart('chartTop', {
-        type: 'bar',
-        data: { labels: topLabels, datasets: [{ label: 'Spent', data: topVals, backgroundColor: '#6366f1', borderRadius: 4 }] },
-        options: Object.assign({}, base, {
-          plugins: Object.assign({}, base.plugins, {
-            legend: { display: false },
-            tooltip: Object.assign({}, base.plugins.tooltip, {
-              callbacks: {
-                label: function (ctx) {
-                  const row = topRows[ctx.dataIndex];
-                  const lines = ['Amount: ' + fmtEUR(ctx.parsed.y)];
-                  if (row) {
-                    lines.push('Share of spend: ' + window.WebableCharts.fmtPct(row.pct_of_total, 1));
-                    lines.push('Entries: ' + (row.count != null ? row.count : '—'));
-                    lines.push('Average: ' + fmtEUR(row.average || 0));
-                  }
-                  return lines;
-                }
-              }
-            })
-          }),
-          scales: {
-            x: Object.assign({}, base.scales.x),
-            y: Object.assign({}, base.scales.y, { beginAtZero: true, ticks: Object.assign({}, base.scales.y.ticks, { callback: moneyTick }) })
-          }
-        })
-      });
-
-      var spendEmpty = document.getElementById('chartSpendTimeEmpty');
-      var hasSpendSeries = months.length && totExp.some(function (v) { return Number(v) !== 0; });
-      if (hasSpendSeries) {
-        if (spendEmpty) spendEmpty.classList.add('hidden');
-        ensureChart('chartSpendTime', {
-          type: 'bar',
-          data: {
-            labels: months,
-            datasets: [
-              { label: 'Recurring', data: recSpend, backgroundColor: 'rgba(248,113,113,0.45)', stack: 's', borderRadius: 3 },
-              { label: 'One-off', data: spend, backgroundColor: '#f87171', stack: 's', borderRadius: 3 }
-            ]
-          },
-          options: Object.assign({}, base, {
-            plugins: Object.assign({}, base.plugins, {
-              tooltip: Object.assign({}, base.plugins.tooltip, {
-                callbacks: {
-                  title: function (items) { return 'Month: ' + (months[items[0].dataIndex] || ''); },
-                  label: function (ctx) { return ctx.dataset.label + ': ' + fmtEUR(ctx.parsed.y); },
-                  footer: function (items) {
-                    const m = monthly[items[0].dataIndex];
-                    return m ? 'Total: ' + fmtEUR(m.total_expenses || 0) : '';
-                  }
-                }
-              })
-            }),
-            scales: {
-              x: Object.assign({}, base.scales.x, { stacked: true }),
-              y: Object.assign({}, base.scales.y, { stacked: true, beginAtZero: true, ticks: Object.assign({}, base.scales.y.ticks, { callback: moneyTick }) })
-            }
-          })
-        });
-      } else {
-        dropChart('chartSpendTime');
-        if (spendEmpty) spendEmpty.classList.remove('hidden');
-      }
-
-      ensureChart('chartIncExp', {
-        type: 'bar',
-        data: {
-          labels: months,
-          datasets: [
-            { label: 'Total income', data: totInc, backgroundColor: '#34d399', borderRadius: 3 },
-            { label: 'Total expenses', data: totExp, backgroundColor: '#f87171', borderRadius: 3 }
-          ]
-        },
-        options: Object.assign({}, base, {
-          scales: {
-            x: Object.assign({}, base.scales.x),
-            y: Object.assign({}, base.scales.y, { beginAtZero: true, ticks: Object.assign({}, base.scales.y.ticks, { callback: moneyTick }) })
-          },
-          plugins: Object.assign({}, base.plugins, {
-            tooltip: Object.assign({}, base.plugins.tooltip, {
-              callbacks: {
-                title: function (items) { return 'Month: ' + (months[items[0].dataIndex] || ''); },
-                label: function (ctx) { return ctx.dataset.label + ': ' + fmtEUR(ctx.parsed.y); },
-                footer: function (items) {
-                  const m = monthly[items[0].dataIndex];
-                  return m ? 'Net: ' + fmtEUR(m.net != null ? m.net : (m.total_income - m.total_expenses)) : '';
-                }
-              }
-            })
-          })
-        })
-      });
-      window.webableRefreshCharts = function () {
-        Object.keys(charts).forEach(function (k) {
-          var ch = charts[k];
-          if (!ch || !ch.options || !ch.options.scales || !ch.options.scales.y) return;
-          ch.options.scales.y.ticks.callback = moneyTick;
-          ch.update();
-        });
-      };
-      renderRangeChart(data);
-      const r = data.range || {};
-      if (r.start && r.end) {
-        widenSpan(r.start, r.end);
-        paintRange(r.start, r.end);
-      }
-    }
-
-    // Chart inside the "Time range & export" box; updated in place so dragging feels live.
-    function renderRangeChart(data) {
-      const daily = data.daily || [];
-      const useDaily = daily.length > 0;
-      const rows = useDaily
-        ? daily.map(function (d) { return { label: d.date, inc: d.income, exp: d.expenses }; })
-        : (data.monthly || []).map(function (m) { return { label: m.month, inc: m.total_income, exp: m.total_expenses }; });
-      const labels = rows.map(function (r) { return r.label; });
-      const inc = rows.map(function (r) { return r.inc; });
-      const exp = rows.map(function (r) { return r.exp; });
-      let run = 0;
-      const net = rows.map(function (r) { run += (r.inc || 0) - (r.exp || 0); return Math.round(run * 100) / 100; });
-      const t = data.totals || {};
-      document.getElementById('rangeGranularity').textContent = useDaily ? '· per day' : '· per month';
-      document.getElementById('rangeSummary').textContent =
-        'In ' + fmtEUR(t.total_income || 0) + ' · Out ' + fmtEUR(t.total_expenses || 0) + ' · Net ' + fmtEUR(t.net || 0);
-      const empty = !rows.some(function (r) { return (r.inc || 0) !== 0 || (r.exp || 0) !== 0; });
-      document.getElementById('chartRangeEmpty').classList.toggle('hidden', !empty);
-      const ch = charts.chartRange;
-      if (ch) {
-        ch.data.labels = labels;
-        ch.data.datasets[0].data = inc;
-        ch.data.datasets[1].data = exp;
-        ch.data.datasets[2].data = net;
-        const pr = useDaily && labels.length > 45 ? 0 : 2;
-        ch.data.datasets.forEach(function (ds) { ds.pointRadius = pr; });
-        ch.update();
-        return;
-      }
-      charts.chartRange = new Chart(document.getElementById('chartRange'), {
-        type: 'line',
-        data: {
-          labels: labels,
-          datasets: [
-            { label: 'Income', data: inc, borderColor: '#34d399', backgroundColor: 'rgba(52,211,153,0.12)', fill: true, tension: 0.25, pointRadius: 2, borderWidth: 2 },
-            { label: 'Expenses', data: exp, borderColor: '#f87171', backgroundColor: 'rgba(248,113,113,0.12)', fill: true, tension: 0.25, pointRadius: 2, borderWidth: 2 },
-            { label: 'Running balance', data: net, borderColor: '#818cf8', backgroundColor: 'transparent', borderDash: [5, 4], tension: 0.25, pointRadius: 2, borderWidth: 2, yAxisID: 'y2' }
-          ]
-        },
-        options: Object.assign({}, base, {
-          animation: { duration: 250 },
-          interaction: { mode: 'index', intersect: false },
-          plugins: Object.assign({}, base.plugins, {
-            tooltip: Object.assign({}, base.plugins.tooltip, {
-              callbacks: { label: function (ctx) { return ctx.dataset.label + ': ' + fmtEUR(ctx.parsed.y); } }
-            })
-          }),
-          scales: {
-            x: Object.assign({}, base.scales.x, { ticks: Object.assign({}, base.scales.x.ticks, { maxTicksLimit: 12, autoSkip: true }) }),
-            y: Object.assign({}, base.scales.y, { beginAtZero: true, ticks: Object.assign({}, base.scales.y.ticks, { callback: moneyTick }) }),
-            y2: { position: 'right', grid: { drawOnChartArea: false }, ticks: { color: '#a5b4fc', callback: moneyTick } }
-          }
-        })
-      });
-    }
-
-    function load(preset, start, end) {
-      const params = {};
-      if (preset) {
-        params.preset = preset;
-        currentReportParams = { preset: preset, start: null, end: null };
-      } else if (start && end) {
-        params.start_date = start;
-        params.end_date = end;
-        currentReportParams = { preset: null, start: start, end: end };
-      } else {
-        currentReportParams = { preset: null, start: null, end: null };
-      }
-      var token = ++reportLoadToken;
-      setReportLoading(true);
-      showReportError(null);
-      fetchReport(params).then(function (data) {
-        if (token !== reportLoadToken) return;
-        render(data);
-        setReportLoading(false);
-      }).catch(function (err) {
-        if (token !== reportLoadToken) return;
-        setReportLoading(false);
-        showReportError(err.message || 'Could not load report data.');
-      });
-    }
-
-    function sliderDates() {
-      const a = Math.min(+document.getElementById('rangeLo').value, +document.getElementById('rangeHi').value);
-      const b = Math.max(+document.getElementById('rangeLo').value, +document.getElementById('rangeHi').value);
-      return [dateToISO(ordToDate(a)), dateToISO(ordToDate(b))];
-    }
-
-    function onRangeSliderInput() {
-      const d = sliderDates();
-      paintRange(d[0], d[1], { fromSlider: true });
-      activePreset = 'custom';
-      markPreset(null);
-      clearTimeout(deb);
-      deb = setTimeout(function () {
-        const dd = sliderDates();
-        load(null, dd[0], dd[1]);
-      }, 120);
-    }
-
-    document.querySelectorAll('.preset').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        activePreset = btn.getAttribute('data-preset');
-        markPreset(activePreset);
-        load(activePreset, null, null);
-      });
-    });
-    document.getElementById('rangeLo').addEventListener('input', onRangeSliderInput);
-    document.getElementById('rangeHi').addEventListener('input', onRangeSliderInput);
-
-    function applyDateInputsToRange() {
-      var ds = document.getElementById('dateStart');
-      var de = document.getElementById('dateEnd');
-      if (!ds.value || !de.value) return;
-      let s = ds.value;
-      let e = de.value;
-      if (s > e) { const tmp = s; s = e; e = tmp; }
-      widenSpan(s, e);
-      paintRange(s, e);
-      activePreset = 'custom';
-      markPreset(null);
-      load(null, s, e);
-    }
-    document.getElementById('dateStart').addEventListener('change', applyDateInputsToRange);
-    document.getElementById('dateEnd').addEventListener('change', applyDateInputsToRange);
-
-    document.getElementById('exportReportsPdf').addEventListener('click', async function () {
-      if (reportLoading) {
-        showReportError('Please wait until the report finishes loading.');
-        return;
-      }
-      if (!lastReportData) {
-        showReportError('Load a time range first, then export.');
-        return;
-      }
-      const fd = new FormData();
-      var range = lastReportData.range || {};
-      var start = range.start || currentReportParams.start;
-      var end = range.end || currentReportParams.end;
-      if (start && end) {
-        fd.append('start_date', start);
-        fd.append('end_date', end);
-      } else if (currentReportParams.preset) {
-        fd.append('preset', currentReportParams.preset);
-      }
-      if (window.WebableCurrency && typeof window.WebableCurrency.getCode === 'function') {
-        fd.append('display_currency', window.WebableCurrency.getCode());
-      }
-      var btn = document.getElementById('exportReportsPdf');
-      btn.disabled = true;
-      const prevText = btn.textContent;
-      btn.textContent = 'Exporting…';
-      showReportError(null);
-      try {
-        const res = await fetch('/instances/' + INSTANCE_ID + '/reports/pdf', { method: 'POST', body: fd, credentials: 'same-origin' });
-        if (!res.ok) {
-          var detail = 'PDF export failed (' + res.status + ')';
-          try {
-            var j = await res.json();
-            if (j.detail) detail = String(j.detail);
-          } catch (e2) { /* ignore */ }
-          throw new Error(detail);
-        }
-        if (Number(res.headers.get('Content-Length') || 1000) < 100) throw new Error('PDF file was empty.');
-        await window.WebableDownload.save(res, 'Webable_Spending-Report.pdf');
-      } catch (e) {
-        showReportError(e.message || 'Could not export PDF.');
-      } finally {
-        btn.textContent = prevText;
-        btn.disabled = reportLoading;
-      }
-    });
-
-    document.getElementById('stmtUploadForm').addEventListener('submit', async function (e) {
-      e.preventDefault();
-      var msg = document.getElementById('stmtUploadMsg');
-      var btn = document.getElementById('stmtUploadBtn');
-      msg.textContent = '';
-      msg.className = 'text-xs text-amber-300/90 max-w-xs';
-      var fd = new FormData(e.target);
-      btn.disabled = true;
-      try {
-        var res = await fetch('/instances/' + INSTANCE_ID + '/bank-statements/upload', { method: 'POST', body: fd, credentials: 'same-origin' });
-        var data = await res.json().catch(function () { return {}; });
-        if (!res.ok) throw new Error((data.detail) || 'Upload failed');
-        var det = data.detection || {};
-        var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-        var label = MONTHS[Number(String(data.statement_month).slice(5, 7)) - 1] + ' ' + String(data.statement_month).slice(0, 4);
-        if (det.corrected) {
-          msg.textContent = 'Saved as ' + label + ' — the PDF covers ' + det.period_start + ' to ' + det.period_end + ', not ' + det.typed_month + '.';
-        } else if (det.detected) {
-          msg.textContent = 'Saved as ' + label + ' (period ' + det.period_start + ' to ' + det.period_end + ', read from the PDF).';
-        } else {
-          msg.textContent = 'Saved as ' + label + '.';
-        }
-        msg.className = 'text-xs text-emerald-300 max-w-xs';
-        e.target.reset();
-        setTimeout(function () { location.reload(); }, det.detected ? 2500 : 600);
-      } catch (err) {
-        msg.textContent = err.message || 'Upload failed';
-      } finally {
-        btn.disabled = false;
-      }
-    });
-    // Sort any document table (bank statements, each Other documents category). Default: newest month first.
-    // The choice is remembered per table in this browser.
-    (function () {
-      function key(row, field) {
-        if (field === 'name') { var c = row.querySelector('.rename-cell'); return (c ? c.textContent : '').trim().toLowerCase(); }
-        return row.getAttribute('data-' + field) || '';
-      }
-      function sortBody(body, mode) {
-        var parts = mode.split('-'), field = parts[0], dir = parts[1] === 'asc' ? 1 : -1;
-        var rows = Array.prototype.slice.call(body.querySelectorAll('tr'));
-        function cmp(x, y) { return x < y ? -1 : x > y ? 1 : 0; }
-        rows.sort(function (a, b) {
-          var ka = key(a, field), kb = key(b, field);
-          if (!ka !== !kb) return ka ? -1 : 1;  // rows without a month/date always go last
-          var c = field === 'name' ? ka.localeCompare(kb, undefined, { numeric: true, sensitivity: 'base' }) : cmp(ka, kb);
-          if (c !== 0) return c * dir;
-          return cmp(key(b, 'uploaded'), key(a, 'uploaded'));  // tie: newest upload first
-        });
-        rows.forEach(function (r) { body.appendChild(r); });
-      }
-      document.querySelectorAll('[data-sort-body]').forEach(function (body) {
-        var id = body.getAttribute('data-sort-body');
-        var select = document.querySelector('.doc-sort[data-sort-key="' + id + '"]');
-        var storeKey = 'webable.docSort.' + INSTANCE_ID + '.' + id;
-        var mode = 'month-desc';
-        try { mode = localStorage.getItem(storeKey) || mode; } catch (e) { /* ignore */ }
-        if (select) {
-          if (!select.querySelector('option[value="' + mode + '"]')) mode = 'month-desc';
-          select.value = mode;
-          select.addEventListener('change', function () {
-            try { localStorage.setItem(storeKey, select.value); } catch (e) { /* ignore */ }
-            sortBody(body, select.value);
-          });
-        }
-        sortBody(body, mode);
-      });
-    })();
-
-    // Bank picker: type a code or a name (accents/case ignored); "Other" keeps what was typed.
-    (function () {
-      var BANKS = {{ bank_options|tojson }};
-      var input = document.getElementById('bankInput');
-      var list = document.getElementById('bankList');
-      var active = -1;
-      function fold(s) { return String(s || '').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim(); }
-      function matches(q) {
-        if (!q) return BANKS.slice();
-        var words = q.split(' ');
-        var hits = BANKS.filter(function (b) { return words.every(function (w) { return b.search.indexOf(w) !== -1; }); });
-        // exact code first, then codes/names starting with the query
-        return hits.sort(function (a, b) {
-          function rank(x) { var c = fold(x.code), n = fold(x.name); return c === q ? 0 : (c.indexOf(q) === 0 ? 1 : (n.indexOf(q) === 0 ? 2 : 3)); }
-          return rank(a) - rank(b);
-        });
-      }
-      function close() { list.classList.add('hidden'); input.setAttribute('aria-expanded', 'false'); active = -1; }
-      function choose(value) { input.value = value; close(); }
-      function render() {
-        var q = fold(input.value);
-        var items = matches(q);
-        list.innerHTML = '';
-        items.forEach(function (b) {
-          var li = document.createElement('li');
-          li.setAttribute('role', 'option');
-          li.className = 'px-3 py-1.5 cursor-pointer hover:bg-slate-800 flex items-center gap-2';
-          li.innerHTML = '<span class="font-mono text-xs text-emerald-300 w-9 shrink-0"></span><span class="text-slate-200"></span><span class="ml-auto text-[10px] text-slate-500"></span>';
-          li.children[0].textContent = b.code;
-          li.children[1].textContent = b.name;
-          li.children[2].textContent = b.country;
-          li.dataset.value = b.label;
-          list.appendChild(li);
-        });
-        var typed = input.value.trim();
-        var exact = items.some(function (b) { return fold(b.code) === q || fold(b.name) === q || fold(b.label) === q; });
-        var other = document.createElement('li');
-        other.setAttribute('role', 'option');
-        other.className = 'px-3 py-1.5 cursor-pointer hover:bg-slate-800 text-slate-400 border-t border-slate-800';
-        if (typed && !exact) {
-          other.textContent = 'Other: use “' + typed + '”';
-          other.dataset.value = typed;
-        } else {
-          other.textContent = 'Other — not in the list? Just type its name';
-          other.dataset.value = '';
-          other.dataset.other = '1';
-        }
-        list.appendChild(other);
-        active = -1;
-        list.classList.remove('hidden');
-        input.setAttribute('aria-expanded', 'true');
-      }
-      function highlight() {
-        Array.prototype.forEach.call(list.children, function (li, i) { li.classList.toggle('bg-slate-800', i === active); });
-        if (list.children[active]) list.children[active].scrollIntoView({ block: 'nearest' });
-      }
-      input.addEventListener('focus', render);
-      input.addEventListener('input', render);
-      input.addEventListener('keydown', function (e) {
-        if (list.classList.contains('hidden')) return;
-        var n = list.children.length;
-        if (e.key === 'ArrowDown') { e.preventDefault(); active = (active + 1) % n; highlight(); }
-        else if (e.key === 'ArrowUp') { e.preventDefault(); active = (active - 1 + n) % n; highlight(); }
-        else if (e.key === 'Enter' && active >= 0) {
-          e.preventDefault();
-          var li = list.children[active];
-          if (li.dataset.other) { input.focus(); close(); } else choose(li.dataset.value);
-        } else if (e.key === 'Escape') close();
-      });
-      list.addEventListener('mousedown', function (e) {
-        var li = e.target.closest('li');
-        if (!li) return;
-        e.preventDefault();
-        if (li.dataset.other) { close(); input.focus(); } else choose(li.dataset.value);
-      });
-      input.addEventListener('blur', function () { setTimeout(close, 100); });
-    })();
-
-    // Statement action: spending report (PDF) built with the statement's bank.
-    document.querySelectorAll('.stmt-report').forEach(function (btn) {
-      btn.addEventListener('click', async function () {
-        var msg = document.getElementById('stmtReportMsg');
-        var prevText = btn.textContent;
-        msg.className = 'hidden text-xs mt-2';
-        btn.disabled = true;
-        btn.textContent = 'Creating…';
-        try {
-          var res = await fetch('/instances/' + INSTANCE_ID + '/bank-statements/' + btn.getAttribute('data-id') + '/report', { method: 'POST', credentials: 'same-origin' });
-          if (!res.ok) {
-            var detail = 'Report failed (' + res.status + ')';
-            try { var j = await res.json(); if (j.detail) detail = String(j.detail); } catch (e2) { /* ignore */ }
-            throw new Error(detail);
-          }
-          var data = await res.json();
-          msg.textContent = (data.created ? 'Saved ' : 'Already saved: ') + data.filename + ' → Other documents / ' + data.category + '.';
-          msg.className = 'text-xs mt-2 text-emerald-300';
-          if (data.created) setTimeout(function () { location.reload(); }, 2000);
-        } catch (err) {
-          msg.textContent = err.message || 'Could not create the report.';
-          msg.className = 'text-xs mt-2 text-amber-300/90';
-        } finally {
-          btn.textContent = prevText;
-          btn.disabled = false;
-        }
-      });
-    });
-    document.querySelectorAll('.stmt-del').forEach(function (btn) {
-      btn.addEventListener('click', async function () {
-        var id = btn.getAttribute('data-id');
-        if (!confirm('Delete this statement?')) return;
-        var res = await fetch('/instances/' + INSTANCE_ID + '/bank-statements/' + id, { method: 'DELETE', credentials: 'same-origin' });
-        if (res.ok) location.reload();
-      });
-    });
-
-    // Inline rename: only the file/category name changes, never the PDF itself.
-    document.querySelectorAll('.rename-btn').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        var holder = btn.closest('tr') || btn.closest('[data-doc-cat]');
-        var cell = holder && holder.querySelector('.rename-cell');
-        if (!cell || cell.querySelector('input')) return;
-        var field = btn.getAttribute('data-field');
-        var original = cell.textContent.trim();
-        var isFile = field === 'filename';
-        var startVal = isFile ? original.replace(/\.pdf$/i, '') : original;
-        cell.classList.remove('truncate');
-        cell.innerHTML = '';
-        var wrap = document.createElement('div');
-        wrap.className = 'flex flex-wrap items-center gap-1';
-        var input = document.createElement('input');
-        input.value = startVal;
-        input.maxLength = isFile ? 176 : 80;
-        input.className = 'rounded bg-slate-800 border border-slate-600 px-2 py-1 text-xs w-48';
-        var suffix = document.createElement('span');
-        suffix.className = 'text-xs text-slate-500';
-        suffix.textContent = isFile ? '.pdf' : '';
-        var save = document.createElement('button');
-        save.type = 'button';
-        save.textContent = 'Save';
-        save.className = 'text-emerald-400 hover:text-emerald-300 text-xs font-medium';
-        var cancel = document.createElement('button');
-        cancel.type = 'button';
-        cancel.textContent = 'Cancel';
-        cancel.className = 'text-slate-400 hover:text-slate-300 text-xs';
-        var err = document.createElement('span');
-        err.className = 'text-xs text-rose-300 w-full';
-        wrap.append(input, suffix, save, cancel, err);
-        cell.appendChild(wrap);
-        input.focus();
-        input.select();
-        function restore(text) {
-          cell.textContent = text;
-          cell.title = text;
-          if (cell.tagName === 'TD') cell.classList.add('truncate');
-        }
-        async function submit() {
-          var val = input.value.trim();
-          if (!val) { err.textContent = 'Name cannot be empty.'; return; }
-          save.disabled = true;
-          err.textContent = '';
-          try {
-            var payload = {};
-            payload[field] = val;
-            var res = await fetch(btn.getAttribute('data-url'), {
-              method: 'PATCH',
-              credentials: 'same-origin',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(payload)
-            });
-            var data = await res.json().catch(function () { return {}; });
-            if (!res.ok) throw new Error(data.detail || 'Could not rename.');
-            if (isFile) restore(data.filename || val);
-            else location.reload();
-          } catch (e) {
-            err.textContent = e.message || 'Could not rename.';
-            save.disabled = false;
-          }
-        }
-        save.addEventListener('click', submit);
-        cancel.addEventListener('click', function () { restore(original); });
-        input.addEventListener('keydown', function (ev) {
-          if (ev.key === 'Enter') { ev.preventDefault(); submit(); }
-          else if (ev.key === 'Escape') { restore(original); }
-        });
-      });
-    });
-
-    document.getElementById('docCatForm').addEventListener('submit', async function (e) {
-      e.preventDefault();
-      var msg = document.getElementById('docCatMsg');
-      var btn = document.getElementById('docCatBtn');
-      msg.textContent = '';
-      btn.disabled = true;
-      try {
-        var res = await fetch('/instances/' + INSTANCE_ID + '/document-categories', {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name: e.target.elements.name.value })
-        });
-        var data = await res.json().catch(function () { return {}; });
-        if (!res.ok) throw new Error(data.detail || 'Could not create category.');
-        location.reload();
-      } catch (err) {
-        msg.textContent = err.message || 'Could not create category.';
-        btn.disabled = false;
-      }
-    });
-    document.querySelectorAll('.doc-cat-del').forEach(function (btn) {
-      btn.addEventListener('click', async function () {
-        var n = Number(btn.getAttribute('data-count')) || 0;
-        var q = 'Delete the category "' + btn.getAttribute('data-name') + '"' + (n ? ' and its ' + n + ' file(s)?' : '?');
-        if (!confirm(q)) return;
-        var res = await fetch('/instances/' + INSTANCE_ID + '/document-categories/' + btn.getAttribute('data-id'), { method: 'DELETE', credentials: 'same-origin' });
-        if (res.ok) location.reload();
-      });
-    });
-    document.querySelectorAll('.doc-upload-form').forEach(function (form) {
-      form.addEventListener('submit', async function (e) {
-        e.preventDefault();
-        var msg = form.querySelector('.doc-upload-msg');
-        var btn = form.querySelector('button[type=submit]');
-        msg.textContent = '';
-        msg.className = 'doc-upload-msg text-xs text-amber-300/90 max-w-xs';
-        btn.disabled = true;
-        try {
-          var res = await fetch('/instances/' + INSTANCE_ID + '/document-categories/' + form.getAttribute('data-cat') + '/upload', { method: 'POST', body: new FormData(form), credentials: 'same-origin' });
-          var data = await res.json().catch(function () { return {}; });
-          if (!res.ok) throw new Error(data.detail || 'Upload failed');
-          msg.textContent = 'Saved ' + data.filename + '.';
-          msg.className = 'doc-upload-msg text-xs text-emerald-300 max-w-xs';
-          form.reset();
-          setTimeout(function () { location.reload(); }, 600);
-        } catch (err) {
-          msg.textContent = err.message || 'Upload failed';
-        } finally {
-          btn.disabled = false;
-        }
-      });
-    });
-    document.querySelectorAll('.doc-del').forEach(function (btn) {
-      btn.addEventListener('click', async function () {
-        if (!confirm('Delete this file?')) return;
-        var res = await fetch('/instances/' + INSTANCE_ID + '/documents/' + btn.getAttribute('data-id'), { method: 'DELETE', credentials: 'same-origin' });
-        if (res.ok) location.reload();
-      });
-    });
-
-    document.addEventListener('webable:currency', function () {
-      if (lastReportData) render(lastReportData);
-    });
-
-    initSpan();
-    paintRange(dateToISO(span.min), dateToISO(span.max));
-    markPreset(activePreset);
-    load(activePreset, null, null);
-  </script>
-  {% include "partials/global_fab_stack.html" %}
-</body>
-</html>
+  <script id="docCatsJson" type="application/json">{{ doc_categories | map(attribute='category') | map(attribute='id') | list | tojson }}</script>
+  <script id="docCatNamesJson" type="application/json">{{ doc_categories | map(attribute='category') | map(attribute='name') | list | tojson }}</script>
+  <script type="application/json" id="wb-data-reports-1">{{ {"instance_id": instance.id, "report_bootstrap": report_bootstrap, "bank_options": bank_options} | tojson }}</script>
+  <script src="/static/js/pages/reports-1.js"></script>
+{% endblock %}

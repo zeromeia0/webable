@@ -198,7 +198,8 @@ class TestSummarizedContext(unittest.TestCase):
             },
         ]
         user = mock.Mock(enable_iefp_mode=False)
-        inst = mock.Mock(name="Main", finance_db_path="/tmp/x.db", logic_db_path="/tmp/y.db")
+        inst = mock.Mock(finance_db_path="/tmp/x.db", logic_db_path="/tmp/y.db")
+        inst.name = "Main"  # Mock(name=...) names the mock itself; it doesn't set .name
         summary = ai_service.summarize_workspace_context(None, user, inst, include_wishlist=False, include_eom=False)
         self.assertEqual(summary["workspace"], "Main")
         self.assertEqual(summary["total_income"], 1200)

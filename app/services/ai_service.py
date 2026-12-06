@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 from dataclasses import dataclass
 from datetime import datetime
@@ -14,6 +15,8 @@ from sqlalchemy.orm import Session
 
 from app.models import DatabaseInstance, User, WorkspaceMember
 from app.services import dashboard_metrics, eom_summary_service, monthly_snapshot_service as mss, wishlist_service
+
+log = logging.getLogger(__name__)
 
 DEFAULT_OLLAMA_MODEL = "minimax-m2.5:cloud"
 DEFAULT_OLLAMA_BASE_URL = "http://127.0.0.1:11434"
@@ -400,7 +403,7 @@ def summarize_workspace_context(
             "emergency_fund_months_covered": nw["emergency"]["months_covered"],
         }
     except Exception:  # context is best-effort; never block the assistant
-        pass
+        log.warning("AI context: net worth summary skipped", exc_info=True)
 
     if db is not None and include_wishlist:
         safe = float(payload.get("safe_to_spend") or 0)
@@ -424,8 +427,8 @@ def summarize_workspace_context(
                     "month_label": eom.get("month_label"),
                     "summary_lines": lines,
                 }
-        except Exception:
-            pass
+        except Exception:  # best-effort context
+            log.warning("AI context: end-of-month summary skipped", exc_info=True)
 
     return summary
 
@@ -473,6 +476,6 @@ def render_ai_answer(answer: str) -> str:
             parsed = json.loads(cleaned)
             if isinstance(parsed, dict) and "answer" in parsed:
                 cleaned = str(parsed["answer"]).strip()
-        except Exception:
+        except ValueError:  # looked like JSON but isn't; show the raw answer
             pass
     return cleaned

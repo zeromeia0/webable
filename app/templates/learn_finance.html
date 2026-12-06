@@ -1,17 +1,10 @@
-<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Learn Finance — Webable</title>
-  <script src="https://cdn.tailwindcss.com"></script>
+{% extends "layouts/app.html" %}
+{% block title %}Learn Finance — Webable{% endblock %}
+{% block head %}
   <script src="/static/js/webable-currency.js"></script>
-</head>
-<body class="bg-slate-950 text-slate-100 min-h-screen antialiased">
-  <div class="flex flex-col md:flex-row min-h-screen">
-    {% include "partials/app_sidebar.html" %}
-    <div class="flex-1 min-w-0 flex flex-col">
-    {% include "partials/app_topbar.html" %}
+{% endblock %}
+{% block body_class %}bg-slate-950 text-slate-100 min-h-screen antialiased{% endblock %}
+{% block main %}
   <main class="flex-1 w-full max-w-[min(88rem,96vw)] mx-auto px-5 sm:px-8 md:px-12 lg:px-16 py-10 md:py-14 space-y-16 md:space-y-20 pb-24 text-[1.05rem] md:text-[1.1rem] leading-relaxed md:leading-loose text-slate-300">
     <header class="max-w-4xl space-y-4">
       <h1 class="text-4xl md:text-5xl font-bold tracking-tight text-slate-50">Learn finance basics</h1>
@@ -134,8 +127,4 @@
       </div>
     </section>
   </main>
-    </div>
-  </div>
-  {% include "partials/global_fab_stack.html" %}
-</body>
-</html>
+{% endblock %}

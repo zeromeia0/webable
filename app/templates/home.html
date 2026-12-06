@@ -1,29 +1,37 @@
-<!doctype html>
-<html>
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Webable</title>
-  <script src="https://cdn.tailwindcss.com"></script>
+{% extends "base.html" %}
+{% block title %}Webable{% endblock %}
+{% block head %}
   <script src="/static/js/webable-currency.js"></script>
-</head>
-<body class="bg-slate-950 text-slate-100 min-h-screen">
+{% endblock %}
+{% block body %}
   {% set suppress_update_check = true %}
   {% include "partials/app_topbar.html" %}
   <main class="max-w-5xl mx-auto p-8">
     <h1 class="text-4xl font-bold mb-2">Webable</h1>
     <p class="text-slate-300 mb-8">AI-powered personal finance dashboard.</p>
+    {% set _errors = {
+      "invalid_login": "Wrong username or password.",
+      "user_exists": "That username is already taken.",
+      "short_password": "Password must be at least " ~ min_password_length ~ " characters.",
+      "bad_username": "Please enter a username (up to 120 characters).",
+    } %}
+    {% if err and err in _errors %}
+    <p role="alert" class="mb-6 rounded-lg border border-rose-500/40 bg-rose-950/40 px-4 py-3 text-sm text-rose-200">{{ _errors[err] }}</p>
+    {% endif %}
     <div class="grid md:grid-cols-2 gap-6">
       <form method="post" action="/register" class="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-3">
         <h2 class="text-xl font-semibold">Create Account</h2>
-        <input name="username" placeholder="Username or email" required class="w-full px-3 py-2 rounded bg-slate-800" />
-        <input name="password" placeholder="Password" required type="password" class="w-full px-3 py-2 rounded bg-slate-800" />
+        {% if is_first_account %}
+        <p class="text-xs text-slate-400">This is the first account on this server, so it becomes the owner.</p>
+        {% endif %}
+        <input name="username" placeholder="Username or email" required maxlength="120" autocomplete="username" class="w-full px-3 py-2 rounded bg-slate-800" />
+        <input name="password" placeholder="Password (min. {{ min_password_length }} characters)" required minlength="{{ min_password_length }}" type="password" autocomplete="new-password" class="w-full px-3 py-2 rounded bg-slate-800" />
         <button class="w-full py-2 rounded bg-indigo-500 hover:bg-indigo-400">Register</button>
       </form>
       <form method="post" action="/login" class="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-3">
         <h2 class="text-xl font-semibold">Login</h2>
-        <input name="username" placeholder="Username or email" required class="w-full px-3 py-2 rounded bg-slate-800" />
-        <input name="password" placeholder="Password" required type="password" class="w-full px-3 py-2 rounded bg-slate-800" />
+        <input name="username" placeholder="Username or email" required autocomplete="username" class="w-full px-3 py-2 rounded bg-slate-800" />
+        <input name="password" placeholder="Password" required type="password" autocomplete="current-password" class="w-full px-3 py-2 rounded bg-slate-800" />
         <button class="w-full py-2 rounded bg-emerald-500 hover:bg-emerald-400">Login</button>
       </form>
     </div>
@@ -31,5 +39,4 @@
 
   {% set fab_ai_login_required = true %}
   {% include "partials/global_fab_stack.html" %}
-</body>
-</html>
+{% endblock %}

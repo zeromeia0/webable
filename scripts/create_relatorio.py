@@ -6,7 +6,7 @@ Uso:
     ./create_relatorio Extracto_Integrado_Outubro_2026.pdf
     ./create_relatorio Extracto.pdf -o ~/money/Relatorio.pdf
     ./create_relatorio Extracto.pdf --list      # só mostra os movimentos e categorias (debug)
-    ./create_relatorio Extracto.pdf --bank CA         # código ou nome do banco
+    ./create_relatorio Extracto.pdf --bank NB         # código ou nome do banco (por omissão: detetado no PDF)
 
 O código do relatório vive em app/services/statement_reports/ (um módulo por banco),
 o mesmo que o site usa em Reports → Bank statements.
@@ -25,14 +25,24 @@ from app.services import statement_reports as sr  # noqa: E402
 def main() -> None:
     ap = argparse.ArgumentParser(description="Gera o Relatório de Gastos a partir do extracto de um banco (PDF).")
     ap.add_argument("extracto", help="PDF do extracto")
-    ap.add_argument("-b", "--bank", default=sr.DEFAULT_BANK,
-                    help="banco do extracto, código ou nome (por omissão: "
-                         + ", ".join(f"{b.code} = {b.name}" for b in sr.BANKS) + ")")
+    ap.add_argument("-b", "--bank",
+                    help="banco do extracto, código ou nome: "
+                         + ", ".join(f"{b.code} = {b.name}" for b in sr.BANKS)
+                         + f" (por omissão: detetado no PDF, senão {sr.DEFAULT_BANK})")
     ap.add_argument("-o", "--output", help="PDF de saída (por omissão: Relatorio_Gastos_<Mês>_<Ano>.pdf na pasta atual)")
     ap.add_argument("--list", action="store_true", help="só lista os movimentos e categorias (não gera PDF)")
     a = ap.parse_args()
     if not os.path.isfile(a.extracto):
         sys.exit(f"ERRO: ficheiro não encontrado: {a.extracto}")
+
+    if not a.bank:
+        from app.services.statement_reports.credito_agricola import pdf_text
+        try:
+            found = sr.detect_bank(pdf_text(a.extracto))
+        except sr.StatementParseError as exc:
+            sys.exit(f"ERRO: {exc}")
+        a.bank = found.code if found else sr.DEFAULT_BANK
+        print(f"Banco: {a.bank} ({sr.get_bank(a.bank).name})", file=sys.stderr)
 
     try:
         if a.list:

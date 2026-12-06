@@ -102,9 +102,9 @@ def build_category_breakdown(finance_db: str, range_key: str | None = None, toda
 
     for e in items["expenses"]:
         active = [m for m in months if instance_service.recurring_active_in_month(e, m)]
-        if not active:
+        amount = sum(instance_service.recurring_amount_in_month(e, m) for m in active)
+        if not active or amount <= 0:
             continue
-        amount = float(e["amount"]) * len(active)
         cat = e.get("category") or "Other"
         b = bucket(cat)
         b["total"] += amount

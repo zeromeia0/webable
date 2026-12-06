@@ -97,6 +97,11 @@ def migrate_app_schema(engine: "Engine") -> None:
             conn.execute(text("ALTER TABLE users ADD COLUMN enable_iefp_mode BOOLEAN NOT NULL DEFAULT 0"))
         if "active_workspace_id" not in user_cols:
             conn.execute(text("ALTER TABLE users ADD COLUMN active_workspace_id INTEGER"))
+        if "is_admin" not in user_cols:
+            conn.execute(text("ALTER TABLE users ADD COLUMN is_admin BOOLEAN NOT NULL DEFAULT 0"))
+        if "must_change_password" not in user_cols:
+            conn.execute(text("ALTER TABLE users ADD COLUMN must_change_password BOOLEAN NOT NULL DEFAULT 0"))
+        _fix_seeded_accounts_and_owner(conn)
 
         existing = {row[1] for row in conn.execute(text("PRAGMA table_info(database_instances)")).fetchall()}
         if "health_status" not in existing:
@@ -142,6 +147,13 @@ def migrate_app_schema(engine: "Engine") -> None:
                 )
             )
 
+        if _table_exists(conn, "document_categories"):
+            cat_cols = {row[1] for row in conn.execute(text("PRAGMA table_info(document_categories)")).fetchall()}
+            if "position" not in cat_cols:
+                conn.execute(text("ALTER TABLE document_categories ADD COLUMN position INTEGER NOT NULL DEFAULT 0"))
+            if "collapsed" not in cat_cols:
+                conn.execute(text("ALTER TABLE document_categories ADD COLUMN collapsed BOOLEAN NOT NULL DEFAULT 0"))
+
         job_cols = {row[1] for row in conn.execute(text("PRAGMA table_info(job_runs)")).fetchall()}
         if "friendly_message" not in job_cols:
             conn.execute(text("ALTER TABLE job_runs ADD COLUMN friendly_message TEXT NOT NULL DEFAULT ''"))
@@ -153,6 +165,70 @@ def migrate_app_schema(engine: "Engine") -> None:
             conn.execute(text("ALTER TABLE job_runs ADD COLUMN duration_ms INTEGER"))
 
         _backfill_workspace_members(conn)
+
+
+# Tables whose rows mean an account was really used (it owns or shares something).
+_USER_DATA_REFS = (
+    ("database_instances", "owner_id"),
+    ("workspace_members", "user_id"),
+    ("bank_statements", "owner_id"),
+    ("documents", "owner_id"),
+    ("wishlist_items", "owner_id"),
+    ("user_notes", "owner_id"),
+)
+# Rows that only exist because an account logged in once; removed together with an unused account.
+_USER_TRACE_REFS = (
+    ("user_sessions", "user_id"),
+    ("notifications", "user_id"),
+    ("notifications", "actor_user_id"),
+    ("mother_insight_events", "owner_id"),
+    ("finance_audit_logs", "user_id"),
+    ("workspace_invites", "invitee_user_id"),
+    ("workspace_invites", "invited_by_user_id"),
+)
+
+
+def _fix_seeded_accounts_and_owner(conn) -> None:
+    """
+    Old versions created two accounts on EVERY install with passwords published in the repository.
+
+    - Such an account that still has its default password and was never used for anything is deleted.
+    - One that still has the default password but holds data is kept and must pick a new password.
+    - The owner (``is_admin``: may restart/update the server) is the oldest *real* account, never one
+      of those seeded accounts — otherwise, on other people's computers, the seeded account would
+      become the owner and lock them out of updates.
+    """
+    from sqlalchemy import text
+
+    from app.auth import uses_public_password
+
+    seeded = [
+        uid
+        for uid, pw_hash in conn.execute(text("SELECT id, password_hash FROM users")).fetchall()
+        if uses_public_password(pw_hash or "")
+    ]
+    for uid in seeded:
+        used = any(
+            _table_exists(conn, table)
+            and conn.execute(text(f"SELECT 1 FROM {table} WHERE {col} = :id LIMIT 1"), {"id": uid}).fetchone()
+            for table, col in _USER_DATA_REFS
+        )
+        if used:
+            conn.execute(text("UPDATE users SET must_change_password = 1, is_admin = 0 WHERE id = :id"), {"id": uid})
+            log.warning("User id %s still uses a publicly known default password; forcing a change.", uid)
+            continue
+        for table, col in _USER_TRACE_REFS:
+            if _table_exists(conn, table):
+                conn.execute(text(f"DELETE FROM {table} WHERE {col} = :id"), {"id": uid})
+        conn.execute(text("DELETE FROM users WHERE id = :id"), {"id": uid})
+        log.warning("Removed unused account id %s that had a publicly known default password.", uid)
+
+    if not conn.execute(text("SELECT 1 FROM users WHERE is_admin = 1 LIMIT 1")).fetchone():
+        flagged = conn.execute(text("SELECT id FROM users WHERE must_change_password = 0 ORDER BY id LIMIT 1")).fetchone()
+        owner = flagged or conn.execute(text("SELECT id FROM users ORDER BY id LIMIT 1")).fetchone()
+        if owner:
+            conn.execute(text("UPDATE users SET is_admin = 1 WHERE id = :id"), {"id": owner[0]})
+            log.info("Account id %s is the owner of this install.", owner[0])
 
 
 def _table_exists(conn, name: str) -> bool:

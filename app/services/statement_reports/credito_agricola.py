@@ -55,23 +55,25 @@ CATEGORY_RULES: list[tuple[str, list[str]]] = [
                      "SUSHI", "SAKURARIO", "ESCALA25", "GO CHEF", "BAR ", "CAFE",
                      "CAFÉ", "PASTELARIA", "RESTAURANTE", "TRIGO", "A S AVEIRAS",
                      "PORTOFINO", "CANTINHO", "KIBO", "UBER EATS", "GLOVO",
-                     "STARBUCKS", "H3", "PADARIA", "REST "]),
+                     "STARBUCKS", "H3", "PADARIA", "REST ", "EUREST",
+                     "PAD PORT"]),
     ("Supermercado", ["CONTINENTE", "CONTI ", "PINGO DOCE", "MEU SUPER", "AUCHAN",
                       "LIDL", "ALDI", "MINIPRECO", "MERCADONA", "INTERMARCHE",
                       "SPAR"]),
     ("Transportes", ["BOLT", "LIME", "UBER", "CARRIS", "METROPOLITANO", "CP ",
                      "COMBOIOS", "FERTAGUS", "NAVEGANTE", "GALP", "REPSOL",
-                     "PRIO", "BP "]),
+                     "PRIO", "BP ", "METRO LISBOA"]),
     ("Tecnologia / Subscrições", ["ANTHROPIC", "CLOUDFLARE", "OPENAI", "GOOGLE",
                                   "APPLE", "SPOTIFY", "NETFLIX", "GITHUB",
                                   "MICROSOFT", "AMAZON PRIME", "DISNEY"]),
     ("Lazer e cultura", ["CINE", "TICKET LINE", "TICKETLINE", "FREETOUR", "MUSEU",
-                         "TEATRO", "BOL ", "FNAC"]),
+                         "TEATRO", "BOL ", "FNAC", "LASERUM"]),
     ("Serviços e documentos", ["CONSULADO", "CTT", "LOJA DO CIDADAO", "AT ",
                                "FINANCAS"]),
     ("Pagamentos (Payshop)", ["PAYSHOP"]),
     ("Compras", ["YUPIK", "DECATHLON", "PRIMARK", "ZARA", "H&M", "IKEA",
-                 "WORTEN", "AMAZON", "SHEIN", "ALIEXPRESS", "BRICOLAG", "LEROY"]),
+                 "WORTEN", "AMAZON", "SHEIN", "ALIEXPRESS", "BRICOLAG", "LEROY",
+                 "HUMANA"]),
 ]
 UNKNOWN_CATEGORY = "Outros (por identificar)"
 
@@ -84,6 +86,7 @@ DISPLAY_ALIASES: list[tuple[str, str]] = [
     (r"^CONTI BOM DI.*", "CONTINENTE BOM DIA"),
     (r"^CONTINENTE( [A-Z])?$", "CONTINENTE"),
     (r"^PINGO DOCE.*", "PINGO DOCE"),
+    (r"^PD \d+.*", "PINGO DOCE"),
     (r"^PORTOFINO.*", "PORTOFINO"),
     (r"^ANTHROPIC.*", "ANTHROPIC"),
     (r"^LIME RIDE.*", "LIME RIDE"),
@@ -101,6 +104,32 @@ SALARY_SOURCES: list[tuple[str, str, str]] = [
 INSURANCE_MATCH = ["SEGUROS", "SEGURO", "MEDIS", "MULTICARE"]  # reembolsos de seguro
 CLINIC_MATCH = "CLINICA LAMB"
 CLINIC_NAME = "Clínica Lamb"
+
+
+@dataclass
+class Profile:
+    """Nomes e rótulos de quem é a conta. Outros bancos (ex.: novo_banco.py) reaproveitam a
+    classificação e o PDF deste ficheiro com o seu próprio Profile."""
+    owner_match: tuple[str, ...] = (OWNER_MATCH,)       # créditos teus (outras contas)
+    owner_full_name: str = OWNER_FULL_NAME
+    family_match: str | None = FAMILY_MATCH
+    family_full_name: str = FAMILY_FULL_NAME
+    family_short: str = FAMILY_SHORT
+    invest_match: tuple[str, ...] = (INVEST_MATCH,)     # débitos "fora dos gastos" (investimento)
+    salary_sources: tuple[tuple[str, str, str], ...] = tuple(SALARY_SOURCES)
+    extra_rules: tuple[tuple[str, list[str]], ...] = ()  # regras antes de CATEGORY_RULES
+    # rótulos do bloco "investimento"
+    invest_category: str = "Investimentos (Revolut)"
+    invest_short: str = "Investimentos"
+    invest_card: str = "Investido (Revolut)"
+    invest_table: str = "Investimentos (Revolut, líquido)"
+    invest_phrase: str = "investimentos para a Revolut"
+    back_label: str = f"Devolvido para mim — IPS {OWNER_FULL_NAME}"
+    red_note: str = ("Valores a vermelho são transferências que fizeste para ti próprio; foram "
+                     "descontadas do total investido na Revolut.")
+    back_note: str = "foram descontadas do investimento na Revolut."
+    own_in_label: str = "Das tuas outras contas (líquido)"  # só quando entra mais do que sai
+
 
 MONTHS_PT = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho",
              "agosto", "setembro", "outubro", "novembro", "dezembro"]
@@ -168,6 +197,9 @@ class Statement:
     account: str = ""
     product: str = "Superjovem"
     bank: str = "Crédito Agrícola"
+    account_type: str = "Conta D.O."
+    doc_name: str = "Extracto Integrado"   # rodapé: "Gerado a partir do <doc_name> de ..."
+    number_label: str = "Extracto"         # subtítulo: "<number_label> nº 007/2026"
     number: str = ""
     period_start: date | None = None
     period_end: date | None = None
@@ -202,7 +234,7 @@ def parse_statement(source: str | bytes) -> Statement:
     st.number, st.period_start, st.period_end = m.group(1), _d(m.group(2)), _d(m.group(3))
     m = re.search(r"DATA EMISS[ÃA]O:\s+(\d{2}-\d{2}-\d{4})", text)
     st.issued = m.group(1) if m else ""
-    m = re.search(rf"Saldo Contabil[íi]stico em\s+\d{{2}}-\d{{2}}-\d{{4}}\s+({MONEY})", text)
+    m = re.search(rf"Saldo Contabil[íi]stico em\s+\d{{2}}[-/.]\d{{2}}[-/.]\d{{4}}\s+({MONEY})", text)
     if not m:
         raise StatementParseError("Não encontrei o saldo inicial ('Saldo Contabilístico em ...').")
     st.opening = parse_money(m.group(1))
@@ -242,6 +274,15 @@ FX_SUFFIX = re.compile(r"^(.*?)\s+(USD|GBP|BRL|CHF|SEK|DKK|NOK|PLN|CZK)\s+[\d.,]
 CAT_INVEST = "Investimentos (Revolut)"
 CAT_FAMILY = "Ajuda familiar"
 
+CA_PROFILE = Profile()
+
+
+def _match_rules(target: str, cfg: Profile, prefix_ok: bool) -> str:
+    for cat, words in (*cfg.extra_rules, *CATEGORY_RULES):
+        if any((" " + w) in target or (prefix_ok and target.startswith(" " + w)) for w in words):
+            return cat
+    return UNKNOWN_CATEGORY
+
 
 def clean_purchase(name: str) -> str:
     name = CARD_SUFFIX.sub("", name).strip()
@@ -257,17 +298,17 @@ def clean_purchase(name: str) -> str:
     return name
 
 
-def classify(tx: Tx) -> None:
+def classify(tx: Tx, cfg: Profile = CA_PROFILE) -> None:
     u = tx.raw.upper()
     if not tx.is_debit:
         tx.category = "entrada"
         tx.display = tx.raw
         return
-    if INVEST_MATCH in u:
-        tx.category, tx.display = CAT_INVEST, re.sub(r"\s+\d+$", "", tx.raw)
+    if any(m in u for m in cfg.invest_match):
+        tx.category, tx.display = cfg.invest_category, re.sub(r"\s+\d+$", "", tx.raw)
         return
-    if u.startswith("TRF") and FAMILY_MATCH in u:
-        name = re.sub(r"^Trf.*?(?=" + FAMILY_MATCH + ")", "", tx.raw, flags=re.I)
+    if u.startswith("TRF") and cfg.family_match and cfg.family_match in u:
+        name = re.sub(r"^Trf.*?(?=" + re.escape(cfg.family_match) + ")", "", tx.raw, flags=re.I)
         tx.category, tx.display = CAT_FAMILY, f"Trf {name}"
         return
     if u.startswith("COMISS") or u.startswith("TRANSFERÊNCIA COM CARTÃO") or u.startswith("IMPOSTO"):
@@ -285,20 +326,11 @@ def classify(tx: Tx) -> None:
         name = clean_purchase(tx.raw[len("COMPRA "):])
         tx.display = "COMPRA " + name
         target = " " + CARD_SUFFIX.sub("", tx.raw[len("COMPRA "):]).upper() + " "
-        for cat, words in CATEGORY_RULES:
-            if any((" " + w) in target or target.startswith(" " + w) for w in words):
-                tx.category = cat
-                return
-        tx.category = UNKNOWN_CATEGORY
+        tx.category = _match_rules(target, cfg, prefix_ok=True)
         return
     # outros débitos (pagamentos de serviços, etc.): tenta as mesmas regras
     tx.display = CARD_SUFFIX.sub("", re.sub(r"\s+\d+/\d+$", "", tx.raw)).strip()
-    target = " " + tx.display.upper() + " "
-    for cat, words in CATEGORY_RULES:
-        if any((" " + w) in target for w in words):
-            tx.category = cat
-            return
-    tx.category = UNKNOWN_CATEGORY
+    tx.category = _match_rules(" " + tx.display.upper() + " ", cfg, prefix_ok=False)
 
 
 # =============================================================================
@@ -314,13 +346,28 @@ def pct1(v: float) -> str:
     return f"{v:.1f}%"
 
 
+def sender_name(raw: str) -> str:
+    """Nome de quem fez a transferência: "IPS/R31851-MARIA SILVA" / "TRF DE MARIA SILVA" -> "Maria Silva"."""
+    n = re.sub(r"^IPS/\S+?-", "", raw)
+    n = re.sub(r"^TRF\s+(?:DE|PARA|P/)\s+", "", n, flags=re.I)
+    return " ".join(w.capitalize() for w in n.split()) or raw
+
+
 def first_name(raw: str) -> str:
-    n = re.sub(r"^IPS/\S+?-", "", raw).split()
-    return n[0].capitalize() if n else raw
+    n = sender_name(raw).split()
+    return n[0] if n else raw
+
+
+def person_labels(full_names: list[str]) -> dict[str, str]:
+    """Nome curto para cada pessoa: o primeiro nome, ou primeiro + último se dois coincidirem."""
+    firsts = [f.split()[0] for f in full_names]
+    return {f: (f.split()[0] if firsts.count(f.split()[0]) == 1 or len(f.split()) == 1
+                else f"{f.split()[0]} {f.split()[-1]}") for f in full_names}
 
 
 @dataclass
 class Report:
+    cfg: Profile
     st: Statement
     spend: list[Tx]
     cats: list[tuple[str, list[Tx], float]]      # ordenado por total desc
@@ -345,16 +392,21 @@ class Report:
         return sum(t.amount for t in self.family)
 
     @property
+    def own_in(self) -> float:
+        """Quando das tuas outras contas entra mais do que sai: esse líquido conta como entrada."""
+        return max(-self.invest_net, 0.0)
+
+    @property
     def net_out(self) -> float:
-        return self.spend_total + self.invest_net + self.family_total
+        return self.spend_total + max(self.invest_net, 0.0) + self.family_total
 
 
-def build_report(st: Statement) -> Report:
+def build_report(st: Statement, cfg: Profile = CA_PROFILE) -> Report:
     for t in st.txs:
-        classify(t)
+        classify(t, cfg)
     debits = [t for t in st.txs if t.is_debit]
     credits = [t for t in st.txs if not t.is_debit]
-    spend = [t for t in debits if t.category not in (CAT_INVEST, CAT_FAMILY)]
+    spend = [t for t in debits if t.category not in (cfg.invest_category, CAT_FAMILY)]
     groups: dict[str, list[Tx]] = {}
     for t in spend:
         groups.setdefault(t.category, []).append(t)
@@ -368,14 +420,14 @@ def build_report(st: Statement) -> Report:
     insurance = fam_in = other = 0.0
     for t in credits:
         u = t.raw.upper()
-        if OWNER_MATCH in u:
+        if any(m in u for m in cfg.owner_match):
             invest_back.append(t)
             continue
-        src = next((s for s in SALARY_SOURCES if s[0] in u), None)
+        src = next((s for s in cfg.salary_sources if s[0] in u), None)
         if src:
             salary[src[1]] = salary.get(src[1], 0) + t.amount
             salary_groups[src[2]] = salary_groups.get(src[2], 0) + t.amount
-        elif FAMILY_MATCH in u:
+        elif cfg.family_match and cfg.family_match in u:
             fam_in += t.amount
         elif any(w in u for w in INSURANCE_MATCH):
             insurance += t.amount
@@ -389,21 +441,30 @@ def build_report(st: Statement) -> Report:
         n = first_name(t.raw)
         if n not in names:
             names.append(n)
+    # uma linha por pessoa: "Entrada de Maria"
+    by_person: dict[str, float] = {}
+    for t in friends:
+        full = sender_name(t.raw)
+        by_person[full] = by_person.get(full, 0) + t.amount
+    short = person_labels(list(by_person))
+    invest_sent = [t for t in debits if t.category == cfg.invest_category]
+    own_in = sum(t.amount for t in invest_back) - sum(t.amount for t in invest_sent)
     inflows = list(salary_groups.items())
     for label, v in [("Seguros (reembolsos)", insurance),
-                     ("Reembolsos / transferências de amigos", friends_total),
-                     (f"Família ({FAMILY_SHORT})", fam_in),
-                     ("Outras entradas", other)]:
+                     *((f"Entrada de {short[f]}", v) for f, v in by_person.items()),
+                     (f"Família ({cfg.family_short})", fam_in),
+                     ("Outras entradas", other),
+                     (cfg.own_in_label, own_in)]:
         if v > 0.004:
             inflows.append((label, v))
     inflows.sort(key=lambda x: -x[1])
     return Report(
-        st=st, spend=spend, cats=cats, spend_total=round(sum(t.amount for t in spend), 2),
-        invest_sent=[t for t in debits if t.category == CAT_INVEST],
+        cfg=cfg, st=st, spend=spend, cats=cats, spend_total=round(sum(t.amount for t in spend), 2),
+        invest_sent=invest_sent,
         invest_back=invest_back,
         family=[t for t in debits if t.category == CAT_FAMILY],
         inflows=inflows, inflow_total=sum(v for _, v in inflows),
-        salary_parts=sorted(salary.items(), key=lambda kv: [x[1] for x in SALARY_SOURCES].index(kv[0])),
+        salary_parts=sorted(salary.items(), key=lambda kv: [x[1] for x in cfg.salary_sources].index(kv[0])),
         friends_total=friends_total,
         friend_names=names, insurance_total=insurance, family_in_total=fam_in,
     )
@@ -415,12 +476,20 @@ def summary_text(r: Report) -> str:
     no = r.net_out or 1
     sent = sum(t.amount for t in r.invest_sent)
     back = sum(t.amount for t in r.invest_back)
-    s = f"Em {month} saíram da conta, em termos líquidos, <b>{eur(r.net_out)}</b>. Desse valor, "
-    s += (f"<b>{eur(r.invest_net)}</b> ({r.invest_net / no * 100:.0f}%) foram investimentos para a Revolut "
-          f"({eur(sent)} enviados menos {eur(back)} que transferiste de volta para ti) e ")
-    s += (f"<b>{eur(r.family_total)}</b> ({r.family_total / no * 100:.0f}%) foram ajuda familiar. "
-          f"Os gastos propriamente ditos somaram <b>{eur(r.spend_total)}</b> "
+    s = f"Em {month} saíram da conta, em termos líquidos, <b>{eur(r.net_out)}</b>. "
+    parts = []
+    if r.invest_net > 0:
+        parts.append(f"<b>{eur(r.invest_net)}</b> ({r.invest_net / no * 100:.0f}%) foram {r.cfg.invest_phrase} "
+                     f"({eur(sent)} enviados menos {eur(back)} que transferiste de volta para ti)")
+    if r.family_total > 0:
+        parts.append(f"<b>{eur(r.family_total)}</b> ({r.family_total / no * 100:.0f}%) foram ajuda familiar")
+    if parts:
+        s += "Desse valor, " + " e ".join(parts) + ". "
+    s += (f"Os gastos propriamente ditos somaram <b>{eur(r.spend_total)}</b> "
           f"({r.spend_total / no * 100:.0f}%).")
+    if r.own_in > 0:
+        s += (f" Das tuas outras contas entraram, em termos líquidos, <b>{eur(r.own_in)}</b> "
+              f"({eur(back)} recebidos menos {eur(sent)} enviados).")
     if r.cats:
         c0 = r.cats[0]
         s += f" A maior categoria de gasto foi <b>{c0[0]}</b> com {eur(c0[2])}"
@@ -431,7 +500,7 @@ def summary_text(r: Report) -> str:
             s += f", seguida de {rest[0]}."
         else:
             s += "."
-    s += (f" Entraram {eur(r.inflow_total)} de fora (sem contar transferências tuas), "
+    s += (f" Entraram {eur(r.inflow_total - r.own_in)} de fora (sem contar transferências tuas), "
           f"e o saldo passou de {eur(st.opening)} para {eur(st.closing)}.")
     return s
 
@@ -471,7 +540,7 @@ def observations(r: Report) -> list[str]:
             if r.insurance_total:
                 parts.append(f"{eur(r.insurance_total)} de reembolsos do seguro")
             if r.family_in_total:
-                parts.append(f"{eur(r.family_in_total)} da {FAMILY_SHORT}")
+                parts.append(f"{eur(r.family_in_total)} da {r.cfg.family_short}")
             if parts:
                 s += f" Recebeste {' e '.join(parts)}, o que reduz bastante o custo real."
             out.append(s)
@@ -532,7 +601,7 @@ def chart_flow(r: Report) -> io.BytesIO:
     ax.set_xlim(0, WPX)
     ax.set_ylim(HPX, 0)
     ax.axis("off")
-    parts = [(n, v, c) for n, v, c in [("Investimentos", max(r.invest_net, 0), C_GREEN),
+    parts = [(n, v, c) for n, v, c in [(r.cfg.invest_short, max(r.invest_net, 0), C_GREEN),
                                        ("Gastos", r.spend_total, C_ORANGE),
                                        ("Ajuda familiar", r.family_total, C_BLUE)] if v > 0]
     total = sum(v for _, v, _ in parts) or 1
@@ -618,21 +687,30 @@ def chart_balance(r: Report) -> io.BytesIO:
     ax.tick_params(colors=C_MUTED, labelsize=7.5, length=0)
     ax.set_ylabel("Saldo (€)", color=C_MUTED, fontsize=7.5)
     # marcas no eixo x: 1º movimento, 1º movimento a partir dos dias 8, 15, 22, último
+    n = len(st.txs)
+    gap = n * 0.07  # marcas mais próximas do que isto sobrepunham as datas
     ticks: list[int] = [1]
     for day in (8, 15, 22):
         i = next((k + 1 for k, t in enumerate(st.txs) if t.date.day >= day), None)
-        if i and i not in ticks and i < len(st.txs):
+        if i and i not in ticks and i < n and i - ticks[-1] >= gap and n - i >= gap:
             ticks.append(i)
-    if len(st.txs) not in ticks:
-        ticks.append(len(st.txs))
+    if n not in ticks:
+        ticks.append(n)
     ax.set_xticks(ticks)
     ax.set_xticklabels([st.txs[i - 1].dm for i in ticks])
     hi = max(st.txs, key=lambda t: t.balance)
-    # etiqueta do máximo: mesma posição que nos relatórios originais (~64% da largura)
-    n = len(st.txs)
-    ax.annotate(f"Máximo: {eur(hi.balance)} ({hi.dm})", xy=(n * 0.637, hi.balance),
-                xytext=(0, -1.5), textcoords="offset points",
-                ha="center", va="center", fontsize=7.6, color=C_TEXT, zorder=5)
+    # etiqueta do máximo: mesma posição que nos relatórios originais (~64% da largura),
+    # a não ser que o próprio pico esteja aí — então vai para o lado do pico
+    hi_x = st.txs.index(hi) + 1
+    label = f"Máximo: {eur(hi.balance)} ({hi.dm})"
+    if abs(hi_x - n * 0.637) >= n * 0.14:
+        ax.annotate(label, xy=(n * 0.637, hi.balance), xytext=(0, -1.5), textcoords="offset points",
+                    ha="center", va="center", fontsize=7.6, color=C_TEXT, zorder=5)
+    else:
+        right = hi_x <= n * 0.7
+        ax.annotate(label, xy=(hi_x + (1 if right else 0), hi.balance), xytext=(6 if right else -6, -1.5),
+                    textcoords="offset points", ha="left" if right else "right", va="center",
+                    fontsize=7.6, color=C_TEXT, zorder=5)
     ax.set_xlim(-n * 0.0559, n * 1.0483)
     ax.set_position([106 / 1440, 63 / 520, 1304 / 1440, (457 - 30) / 520])
     return _png(fig)
@@ -690,7 +768,7 @@ def build_pdf(r: Report, out) -> None:
         canv.saveState()
         canv.setFont(F, 7.5)
         canv.setFillColor(col(C_MUTED))
-        canv.drawString(18 * mm, 28.3, f"Gerado a partir do Extracto Integrado de {st.issued}")
+        canv.drawString(18 * mm, 28.3, f"Gerado a partir do {st.doc_name} de {st.issued}")
         canv.drawRightString(A4[0] - 18 * mm, 28.3, f"Página {doc.page}")
         canv.restoreState()
 
@@ -703,13 +781,14 @@ def build_pdf(r: Report, out) -> None:
     story.append(Paragraph(title, sty["title"]))
     story.append(Spacer(1, 2.5))
     story.append(Paragraph(
-        f"Conta D.O. {st.product} {st.account} · {st.bank} · Extracto nº {st.number} "
+        f"{st.account_type} {st.product} {st.account} · {st.bank} · {st.number_label} nº {st.number} "
         f"({st.period_start:%d-%m-%Y} a {st.period_end:%d-%m-%Y})", sty["sub"]))
     story.append(Spacer(1, 12.1))
 
     # --- cartões
     sent = sum(t.amount for t in r.invest_sent)
     back = sum(t.amount for t in r.invest_back)
+    cfg = r.cfg
     inv_sub = f"{eur(sent)} enviados − {eur(back)} devolvidos" if back else f"{eur(sent)} enviados"
     fam_names = sorted({re.sub(r"^Trf\s+", "", t.display).title() for t in r.family})
     sal_total = sum(v for _, v in r.salary_parts)
@@ -719,10 +798,15 @@ def build_pdf(r: Report, out) -> None:
         return [Paragraph(label, sty["card_l"]), Paragraph(value, sty["card_v"]),
                 Spacer(1, 1), Paragraph(sub, sty["card_s"])]
 
+    if cfg.family_match or r.family:
+        third = card("Ajuda familiar", eur(r.family_total), ", ".join(fam_names) or cfg.family_full_name)
+    else:  # sem família configurada: mostra as entradas
+        third = card("Entradas", eur(r.inflow_total), "inclui as tuas outras contas" if r.own_in
+                     else "sem transferências tuas")
     cards = Table([[
         card("Gastos reais", eur(r.spend_total), f"{len(r.spend)} movimentos"),
-        card("Investido (Revolut)", eur(r.invest_net), inv_sub),
-        card("Ajuda familiar", eur(r.family_total), ", ".join(fam_names) or FAMILY_FULL_NAME),
+        card(cfg.invest_card, eur(r.invest_net, signed=True), inv_sub),
+        third,
         card("Salário recebido", eur(sal_total), sal_sub),
     ]], colWidths=[W / 4] * 4)
     cards.setStyle(TableStyle([
@@ -792,7 +876,8 @@ def build_pdf(r: Report, out) -> None:
     inv_rows = sorted(r.invest_sent + r.invest_back, key=lambda t: r.st.txs.index(t))
     i = len(rows)
     cnt = f"{len(r.invest_sent)} + {len(r.invest_back)}" if r.invest_back else str(len(r.invest_sent))
-    rows.append(["Investimentos (Revolut, líquido)", cnt, eur(r.invest_net), pct1(r.invest_net / no * 100), ""])
+    rows.append([cfg.invest_table, cnt, eur(r.invest_net, signed=True),
+                 pct1(r.invest_net / no * 100) if r.invest_net >= 0 else "entrada", ""])
     style += [("BACKGROUND", (0, i), (-1, i), col(C_ROW_BG)), ("FONT", (0, i), (-1, i), FB, TS)]
     for t in inv_rows:
         j = len(rows)
@@ -800,7 +885,7 @@ def build_pdf(r: Report, out) -> None:
             rows.append([f"  {t.dm}  ·  {t.display}", "", eur(t.amount), "", ""])
             style += [("TEXTCOLOR", (2, j), (2, j), col(C_MUTED))]
         else:
-            rows.append([f"  {t.dm}  ·  Devolvido para mim — IPS {OWNER_FULL_NAME}", "",
+            rows.append([f"  {t.dm}  ·  {cfg.back_label}", "",
                          eur(-t.amount, signed=True), "", ""])
             style += [("TEXTCOLOR", (2, j), (2, j), col(C_RED))]
         style += [("FONT", (2, j), (2, j), F, TSD), ("LEFTPADDING", (0, j), (0, j), 8.6),
@@ -823,23 +908,27 @@ def build_pdf(r: Report, out) -> None:
     t2.setStyle(TableStyle(base_style(len(rows)) + style))
     story.append(t2)
     story.append(Spacer(1, 4))
-    story.append(Paragraph("Valores a vermelho são transferências que fizeste para ti próprio; foram "
-                           "descontadas do total investido na Revolut.", sty["note"]))
+    note = cfg.red_note
+    if r.own_in:
+        note += (f" Este mês entrou mais do que saiu ({eur(r.own_in)} líquidos): esse valor "
+                 f"não conta nas saídas e aparece em Entradas.")
+    story.append(Paragraph(note, sty["note"]))
 
     # --- entradas
     story.append(Paragraph("Entradas", sty["h2_img"]))
     rows = [["Origem", "Total"]] + [[k, eur(v)] for k, v in r.inflows]
-    rows.append(["Total de entradas (sem transferências tuas)", eur(r.inflow_total)])
+    rows.append(["Total de entradas" if r.own_in else "Total de entradas (sem transferências tuas)",
+                 eur(r.inflow_total)])
     t3 = Table(rows, colWidths=[W * 0.75, W * 0.25])
     t3.setStyle(TableStyle(base_style(len(rows)) + [
         ("FONT", (0, -1), (-1, -1), FB, TS), ("LINEABOVE", (0, -1), (-1, -1), 0.8, col(C_TEXT))]))
     story.append(t3)
     notes = []
-    if back:
-        notes.append(f"As transferências de “{OWNER_FULL_NAME}” ({eur(back)}) não contam como entrada: "
-                     f"foram descontadas do investimento na Revolut.")
+    if back and not r.own_in:
+        notes.append(f"As transferências de “{cfg.owner_full_name}” ({eur(back)}) não contam como entrada: "
+                     f"{cfg.back_note}")
     if r.friends_total:
-        notes.append(f"Os {eur(r.friends_total)} recebidos de amigos ({', '.join(r.friend_names)}) "
+        notes.append(f"As entradas de pessoas ({eur(r.friends_total)} no total) "
                      f"parecem ser reembolsos de despesas partilhadas.")
     if notes:
         story.append(Spacer(1, 4))
@@ -888,14 +977,18 @@ def report_filename(st: Statement) -> str:
 
 
 def generate(source: str | bytes) -> GeneratedReport:
-    st = parse_statement(source)
-    r = build_report(st)
+    return generate_from(parse_statement(source))
+
+
+def generate_from(st: Statement, cfg: Profile = CA_PROFILE) -> GeneratedReport:
+    """Relatório a partir de um extracto já lido (usado também pelos outros bancos)."""
+    r = build_report(st, cfg)
     buf = io.BytesIO()
     build_pdf(r, buf)
     return GeneratedReport(
         filename=report_filename(st),
         pdf=buf.getvalue(),
-        summary=(f"Gastos reais {eur(r.spend_total)} | Investido {eur(r.invest_net)} | "
+        summary=(f"Gastos reais {eur(r.spend_total)} | {cfg.invest_short} {eur(r.invest_net, signed=True)} | "
                  f"Ajuda familiar {eur(r.family_total)} | Entradas {eur(r.inflow_total)}"),
         unknown=[f"{t.dm}  {t.amount:>8.2f}  {t.raw}" for t in r.spend if t.category == UNKNOWN_CATEGORY],
         warnings=list(st.warnings),
@@ -904,9 +997,13 @@ def generate(source: str | bytes) -> GeneratedReport:
 
 def listing(source: str | bytes) -> list[str]:
     """Movimentos e categorias, uma linha cada (para conferir no terminal)."""
-    st = parse_statement(source)
-    build_report(st)
-    out = [f"Extracto {st.number}  {st.period_start} a {st.period_end}  saldo {st.opening} -> {st.closing}"]
+    return listing_from(parse_statement(source))
+
+
+def listing_from(st: Statement, cfg: Profile = CA_PROFILE) -> list[str]:
+    build_report(st, cfg)
+    out = [f"{st.number_label} {st.number}  {st.period_start} a {st.period_end}  "
+           f"saldo {st.opening} -> {st.closing}"]
     for t in st.txs:
         sign = "-" if t.is_debit else "+"
         out.append(f"{t.dm}  {sign}{t.amount:>9.2f}  {t.category:<28} {t.display}")

@@ -123,15 +123,15 @@ docker compose up -d
 
 ## Spending report from a bank statement (`create_relatorio`)
 
-`create_relatorio` turns a bank statement (PDF) into a **Relatório de Gastos** (PDF). For now the only supported bank is **Crédito Agrícola** (its **Extracto Integrado**); more banks can be added later. It's the same 5-page report as the existing `Relatorio_Gastos_<Mês>_<Ano>.pdf` files: summary cards, the "Resumo" paragraph, the three charts, the category table, "Fora dos gastos", "Entradas", "Observações" and the list of all outgoing payments.
+`create_relatorio` turns a bank statement (PDF) into a **Relatório de Gastos** (PDF). Supported banks: **Crédito Agrícola** (its **Extracto Integrado**) and **Novo Banco** (its **Extrato Integrado**). It's the same 5-page report as the existing `Relatorio_Gastos_<Mês>_<Ano>.pdf` files: summary cards, the "Resumo" paragraph, the three charts, the category table, "Fora dos gastos", "Entradas", "Observações" and the list of all outgoing payments.
 
 It runs entirely on your machine. You can use it from the website or from the terminal.
 
 ### From the website
 
-Open **Reports → Bank statements**. When you upload a statement, pick its **bank**: type a code or a name (`CA`, `credito agricola`, `cgd`, `santander`…) and choose from the list, or type any other name if yours isn't there ("Other"). If you leave it empty, Webable tries to recognise the bank from the PDF.
+Open **Reports → Bank statements**. When you upload a statement, pick its **bank**: type a code or a name (`CA`, `credito agricola`, `cgd`, `santander`…) and choose from the list, or type any other name if yours isn't there ("Other"). If you leave it empty, Webable tries to recognise the bank from the PDF. Whatever the file is called on your computer, it's saved as `Extracto_Integrado_<Mês>_<Ano>_<bank>.pdf`, e.g. `Extracto_Integrado_Novembro_2026_CA.pdf`: the month the statement covers (read from the PDF) and the bank's code (or its name for "Other"; left out if there's no bank). If that name is already taken it gets `_2`, `_3`… You can still rename it with **Edit**.
 
-Then click **Report** in the statement's actions. The report is built with that statement's bank and saved in **Other documents**, named `Relatorio_Gastos_<Mês>_<Ano>.pdf` with the statement's month. It goes into the category that already holds your `Relatorio_Gastos_*` files, or a new **Relatórios de gastos** category if there isn't one. Clicking again for the same statement doesn't duplicate it; if the report changed (e.g. you edited the category rules), the new one is saved as `…_v2.pdf` and the old one is kept. For now only **CA - Crédito Agrícola** has a report; other banks show a "not supported yet" message.
+Then click **Report** in the statement's actions. The report is built with that statement's bank and saved in **Other documents**, named `Relatorio_Gastos_<Mês>_<Ano>.pdf` with the statement's month. It goes into the category that already holds your `Relatorio_Gastos_*` files, or a new **Relatórios de gastos** category if there isn't one. Clicking again for the same statement doesn't duplicate it; if the report changed (e.g. you edited the category rules), the new one is saved as `…_v2.pdf` and the old one is kept. Only **CA - Crédito Agrícola** and **NB - Novo Banco** have a report for now; other banks show a "not supported yet" message. Both banks give the same report with the same file name, so a CA and an NB report for the same month end up as `…_Outubro_2026.pdf` and `…_Outubro_2026_v2.pdf`.
 
 The bank list (code + name) is in `app/services/banks.py`.
 
@@ -149,9 +149,9 @@ This creates `Relatorio_Gastos_Novembro_2026.pdf` in the folder you're in, then 
 |--------|--------------|
 | `-o FILE.pdf` | Saves the report somewhere else, e.g. `-o ~/money/Relatorio_Gastos_Novembro_2026.pdf` |
 | `--list` | Doesn't create a PDF. Prints every transaction with its category, so you can check the classification. |
-| `--bank CODE` | Which bank the statement is from, as a code or name (`CA`, `"credito agricola"`). Default: `CA` (the only one with a report for now). |
+| `--bank CODE` | Which bank the statement is from, as a code or name (`CA`, `NB`, `"novo banco"`). Default: recognised from the PDF, or `CA` if it can't tell. |
 
-**Shortcut: `./create_relatorio.sh`** does it all in one go. It takes the newest `Extracto*.pdf` in `~/Downloads`, or the file you pass it. It then lists every transaction with its category, saves the report to `~/money/`, and opens it. To use different folders, change `OUT_DIR` / `SEARCH_DIR` at the top of the script.
+**Shortcut: `./create_relatorio.sh`** does it all in one go. It takes the newest `Extracto*.pdf` or `Extrato*.pdf` in `~/Downloads`, or the file you pass it. It then lists every transaction with its category, saves the report to `~/money/`, and opens it. To use different folders, change `OUT_DIR` / `SEARCH_DIR` at the top of the script.
 
 You can run it from any folder (`~/42_Lisboa/personal/webable/create_relatorio extracto.pdf`). For a short command, add an alias to `~/.bashrc`:
 `alias create_relatorio=~/42_Lisboa/personal/webable/create_relatorio`
@@ -159,7 +159,7 @@ You can run it from any folder (`~/42_Lisboa/personal/webable/create_relatorio e
 ### Requirements
 
 - **Python packages:** `reportlab`, `matplotlib` and `pypdf`. They're already in `.venv`, and the `create_relatorio` wrapper uses `.venv/bin/python` automatically. If `.venv` is missing, run `make install`, or `python3 -m venv .venv && .venv/bin/pip install -r requirements.txt`.
-- **Optional:** `pdftotext` (package `poppler` on Arch, `poppler-utils` on Debian/Ubuntu). If it isn't installed, the script falls back to `pypdf`, and both give the same result.
+- **`pdftotext`** (package `poppler` on Arch, `poppler-utils` on Debian/Ubuntu; already in the Docker image). **Needed for Novo Banco**: `pypdf` can't read the text in its PDFs. For Crédito Agrícola it's optional, and without it the script falls back to `pypdf` with the same result.
 
 ### Files
 
@@ -169,9 +169,10 @@ You can run it from any folder (`~/42_Lisboa/personal/webable/create_relatorio e
 | `scripts/create_relatorio.py` | Terminal command (options, writing the file) |
 | `app/services/banks.py` | All known banks with their 2–3 letter codes, used by the bank picker |
 | `app/services/statement_reports/__init__.py` | Banks that have a report (`BANKS`), shared by the website and the terminal |
-| `app/services/statement_reports/credito_agricola.py` | All the Crédito Agrícola logic, split into 6 numbered sections (search for `SECÇÃO`) |
+| `app/services/statement_reports/credito_agricola.py` | All the Crédito Agrícola logic, split into 6 numbered sections (search for `SECÇÃO`). The category rules, charts and PDF here are shared by every bank. |
+| `app/services/statement_reports/novo_banco.py` | Novo Banco: reads the PDF and rewrites each movement in Crédito Agrícola's wording, then reuses everything above. The account holder's name and labels are in `PROFILE` at the top. |
 
-**Adding a bank:** create `app/services/statement_reports/<bank>.py` with `generate(source)` and `listing(source)` (copy `credito_agricola.py` as a starting point), then add it to `BANKS` there with its code from `app/services/banks.py` and a `detect` regex. The **Report** action and `--bank` then work for that bank's statements.
+**Adding a bank:** create `app/services/statement_reports/<bank>.py` with `generate(source)` and `listing(source)`. The easiest way is to copy `novo_banco.py`: only the PDF reading is new, and the classification and PDF come from `credito_agricola.py`, then add it to `BANKS` there with its code from `app/services/banks.py` and a `detect` regex. The **Report** action and `--bank` then work for that bank's statements.
 
 ### How the numbers are calculated
 
@@ -225,11 +226,11 @@ To turn it off, run `make ai-down` to stop Ollama, then `make run` to restart We
 
 ## Changing the port
 
-If port 8080 is taken, edit `docker-compose.yml` and change **only the left number**:
+If port 8080 is taken, edit `docker-compose.yml` and change **only the middle number**:
 
 ```yaml
 ports:
-  - "8081:8000"
+  - "${WEBABLE_BIND:-127.0.0.1}:8081:8000"
 ```
 
 Then run `docker compose up -d --build` and open http://localhost:8081.
@@ -263,20 +264,29 @@ uvicorn webapp:app --reload      # http://127.0.0.1:8000
 
 Or just run `make install` and then `make run-local`.
 
-Run the tests with `python -m unittest discover -s tests`.
+Run the tests with `make test` (installs pytest into `.venv` the first time). After changing templates, run `make css` to rebuild the Tailwind stylesheet.
 
 **Stack:** FastAPI, Uvicorn, SQLAlchemy, Jinja2, SQLite (one database per workspace), ReportLab, Matplotlib, pypdf.
 
 ```
-app/              FastAPI app: main.py (routes), models.py, services/, templates/, static/
-tests/            unit tests
-scripts/          install, backup, migrate and update scripts, create_relatorio.py
-create_relatorio  spending report from a bank statement, terminal version (see above)
-docs/             static GitHub Pages install page (no backend, no data)
-Windows_Testing/  Windows desktop build without Docker (see its README)
-data/             your data, created on first run (not in git)
-webapp.py         ASGI entry point
+app/                FastAPI app
+  main.py           app object, middleware, startup migrations
+  routes/           pages and APIs, one module per area (auth, entries, reports, taxes, ...)
+  web/common.py     helpers the routes share (templates, auth guards, loaders)
+  services/         business logic and PDF/report generation
+  templates/        Jinja pages: base.html -> layouts/app.html -> each page
+  static/           CSS, JS (static/js/pages/ = per-page scripts), vendor/ (Chart.js)
+tests/              pytest suite (make test)
+scripts/            install, backup, migrate, update, build-css, create_relatorio.py
+scripts/windows/    build the Windows installer in the VirtualBox VM and publish releases
+packaging/windows/  Windows desktop packaging: PyInstaller specs, launcher, installer (see its README)
+create_relatorio    spending report from a bank statement, terminal version (see above)
+docs/               static GitHub Pages install page, product review (IMPROVEMENTS.md)
+data/               your data, created on first run (not in git)
+webapp.py           ASGI entry point
 ```
+
+**Windows installer:** admins have a **generate_exe** button in the top bar that builds the installer in the `webable-win11-build` VirtualBox VM and publishes it as a GitHub release. One-time setup: `make install-release-helper`. Details in [packaging/windows/README.md](packaging/windows/README.md).
 
 Prebuilt Docker images, Watchtower auto-updates, in-app updates and release steps are all in **[DEPLOYMENT.md](DEPLOYMENT.md)**.
 
@@ -285,3 +295,9 @@ Prebuilt Docker images, Watchtower auto-updates, in-app updates and release step
 ## Security
 
 Webable is built for **your own machine or a trusted home network**. Don't put it on the public internet without a reverse proxy, HTTPS and strong passwords, and never commit `data/` or real bank exports to a repository.
+
+- **Only this computer can open the app by default.** Docker publishes port 8080 on `127.0.0.1`. To use it from your phone or another computer on your home network, create a `.env` file next to `docker-compose.yml` containing `WEBABLE_BIND=0.0.0.0`, then restart.
+- **Anyone who can open the app can create an account.** The first account is the owner.
+- **Only the owner** can restart or update the server and build Windows releases.
+- Logins use random session tokens stored hashed on the server, valid for 30 days. Logging out ends the session.
+- Uploads are capped at 25 MB (`WEBABLE_MAX_UPLOAD_MB` to change it), and requests from other websites are blocked.
