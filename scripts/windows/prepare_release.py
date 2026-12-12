@@ -150,6 +150,7 @@ def main() -> int:
     if ahead != "0":
         say(f"Pushing {ahead} commit(s) to GitHub")
         run(*https_push_args(branch))
+        run("git", "fetch", "-q", "origin", check=False)  # refresh origin/<branch> so git status is accurate
     print(version)
     return 0
 
